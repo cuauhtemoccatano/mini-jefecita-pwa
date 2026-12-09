@@ -7,6 +7,8 @@ import { resolve } from 'path';
 
 // ── package.json = única fuente de verdad de versión ──────────────────────
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
+// Id corto por build: se muestra en Inicio y va en dist/version.json
+const BUILD_ID = Math.random().toString(36).slice(2, 8);
 
 // ── Auto-Version Plugin ────────────────────────────────────────────────────
 // Solo en `vite build`: escribe en dist/ (nunca en public/, así git no se ensucia)
@@ -23,7 +25,7 @@ const autoVersionPlugin = () => {
       outDir = resolve(config.root, config.build.outDir);
     },
     writeBundle() {
-      const buildId = Math.random().toString(36).slice(2, 8);
+      const buildId = BUILD_ID;
       writeFileSync(
         resolve(outDir, 'version.json'),
         JSON.stringify({ version: pkg.version, timestamp: Date.now(), buildId }, null, 2)
@@ -50,6 +52,7 @@ export default defineConfig({
   // Nunca hardcodear números de versión en archivos .jsx / .js
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
   },
 
   plugins: [

@@ -1,6 +1,6 @@
 {
   "name": "mini-jefecita",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "type": "module",
   "private": true,
   "description": "Sentient Personal Assistant PWA - Neural React Edition",

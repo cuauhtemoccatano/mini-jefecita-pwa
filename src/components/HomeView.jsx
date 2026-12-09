@@ -11,7 +11,7 @@ import { useHealth } from '../js/hooks/useHealth';
 export default function HomeView() {
   const { userData, healthData, setView } = useStore();
   const { trend } = useHealth();
-  const { isReady, generate } = useAI();
+  const { isReady, generate, model, status, error } = useAI();
   const [insight, setInsight] = useState('');
 
   // Insight cognitivo basado en biometría: una sola vez por sesión
@@ -113,6 +113,20 @@ export default function HomeView() {
       <div className="p-4 text-center italic">
         <p className="text-neutral-600 text-[13px] leading-relaxed">
           "La consciencia no es algo que se tiene, es algo que se es."
+        </p>
+      </div>
+
+      {/* Versión instalada + estado de la IA (referencia para saber si la app está actualizada) */}
+      <div className="text-center space-y-1 pb-2">
+        <p className="text-[11px] font-semibold text-neutral-500 tracking-wider">
+          v{__APP_VERSION__} · build {__BUILD_ID__}
+        </p>
+        <p className="text-[10px] text-neutral-600">
+          IA: {error
+            ? 'error al cargar'
+            : isReady && model
+              ? `${model.modelLabel} · ${model.device === 'webgpu' ? 'GPU' : 'CPU'} · ${model.dtype}`
+              : status || 'inactiva'}
         </p>
       </div>
     </div>
