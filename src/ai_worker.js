@@ -104,11 +104,14 @@ self.onmessage = async (e) => {
 
       const { messages, settings = {} } = data;
       let accumulated = '';
+      let tokens = 0, firstAt = 0;
 
       const streamer = new TextStreamer(generator.tokenizer, {
         skip_prompt: true,
         skip_special_tokens: true,
         callback_function: (text) => {
+          tokens++;
+          if (!firstAt) firstAt = performance.now();
           accumulated += text;
           self.postMessage({ type: 'chunk', data: accumulated });
         },
@@ -116,7 +119,7 @@ self.onmessage = async (e) => {
 
       try {
         // Con un arreglo de mensajes, Transformers.js aplica la plantilla de chat
-        // propia de cada modelo (Llama o Qwen): no se arma el prompt a mano.
+        // propia de cada modelo (Qwen, Gemma, LFM2, Llama): no se arma el prompt a mano.
         await generator(messages, {
           max_new_tokens: 256,
           do_sample: true,
@@ -133,6 +136,9 @@ self.onmessage = async (e) => {
         busy = false;
       }
 
+      // Velocidad real en este dispositivo (sin contar la lectura del prompt)
+      const secs = (performance.now() - firstAt) / 1000;
+      if (tokens >= 12 && secs > 0) self.postMessage({ type: 'stats', data: { tps: tokens / secs } });
       self.postMessage({ type: 'complete', data: accumulated.trim() });
     }
   } catch (err) {

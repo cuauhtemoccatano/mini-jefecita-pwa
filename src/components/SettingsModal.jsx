@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { X, Check, ChevronDown } from 'lucide-react';
+import { X, Check } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { clearAppCaches } from '../js/cache_utils.js';
 import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
 import { syncProfile } from '../js/rag_engine.js';
+import { MODELS, pickProfile, probeDevice, resolveChoice } from '../js/device_profile.js';
+import { loadSpeeds } from '../js/store/useStore';
 
 // Campos que este panel puede editar. Nunca se reescribe chatHistory, etc.
 const EDITABLE = ['name', 'jadeName', 'auraColor', 'auraPreset', 'brain'];
@@ -18,11 +20,27 @@ const AURAS = [
   { id: 'amber', color: '#FF8A50', title: 'Ámbar' },
 ];
 
-const BRAINS = [
-  { id: 'AUTO', label: 'Automática', hint: 'Elige el mejor modelo para este dispositivo. Recomendado.' },
-  { id: 'PRO', label: 'Qwen 3.5 0.8B', hint: 'La que mejor habla español. Funciona en iPhone, iPad y Mac.' },
-  { id: 'ULTRA', label: 'Llama 3.2 1B', hint: 'Más grande y más lenta. Solo para Mac y iPad.' },
-];
+const fmtSize = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb / 10) * 10} MB`);
+
+/** Opción de la lista de modelos (radio). */
+function ModelOption({ checked, disabled, onSelect, title, badge, detail, note }) {
+  return (
+    <label className={`row ${disabled ? 'opacity-45' : 'cursor-pointer'}`}>
+      <input type="radio" name="brain" className="sr-only" checked={checked} disabled={disabled} onChange={onSelect} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-[16px] text-fg">
+          {title}
+          {badge && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-accent">{badge}</span>}
+        </span>
+        <span className="block text-[13px] text-fg-3">{detail}</span>
+        {note && <span className="block text-[13px] text-fg-2">{note}</span>}
+      </span>
+      <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${checked ? 'border-primary bg-primary text-on-primary' : 'border-line'}`}>
+        {checked && <Check size={14} strokeWidth={3} />}
+      </span>
+    </label>
+  );
+}
 
 function Section({ title, children, note }) {
   return (
@@ -44,12 +62,18 @@ export default function SettingsModal({ isOpen, onClose }) {
   const [vaultReady, setVaultReady] = useState(true);
   const [vaultKey, setVaultKey] = useState('');
   const [vaultMsg, setVaultMsg] = useState('');
+  const [device, setDevice] = useState(null); // modelos evaluados para este dispositivo
 
   useEffect(() => {
     if (!isOpen) return;
     const current = pickEditable(useStore.getState().userData);
-    if (!BRAINS.some((b) => b.id === current.brain)) current.brain = 'AUTO';
+    current.brain = resolveChoice(current.brain);
     setForm(current);
+    probeDevice().then((env) => {
+      const speeds = loadSpeeds();
+      const auto = pickProfile({ ...env, speeds });
+      setDevice({ rated: auto.rated, recommended: auto.modelKey, speeds });
+    });
     setVaultKey('');
     setVaultMsg('');
     hasVaultKey().then(setVaultReady);
@@ -94,7 +118,7 @@ export default function SettingsModal({ isOpen, onClose }) {
     }
   };
 
-  const brain = BRAINS.find((b) => b.id === form.brain) || BRAINS[0];
+  const recommended = device && MODELS[device.recommended];
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center md:p-6" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -150,13 +174,23 @@ export default function SettingsModal({ isOpen, onClose }) {
             </div>
           </Section>
 
-          <Section title="Inteligencia" note={brain.hint}>
-            <div className="relative">
-              <select value={form.brain} onChange={(e) => set({ brain: e.target.value })}
-                aria-label="Modelo de inteligencia" className="field appearance-none pr-12">
-                {BRAINS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
-              </select>
-              <ChevronDown size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-fg-3" />
+          <Section title="Inteligencia" note="Todo corre en tu dispositivo. Al cambiar de modelo se descarga una sola vez.">
+            <div className="group" role="radiogroup" aria-label="Modelo de inteligencia">
+              <ModelOption checked={form.brain === 'AUTO'} onSelect={() => set({ brain: 'AUTO' })}
+                title="Automática" badge="Recomendado"
+                detail={recommended ? `Para este dispositivo: ${recommended.label}` : 'Revisando tu dispositivo…'}
+                note="Elige según memoria, espacio y la velocidad que mide aquí." />
+              {(device?.rated || []).map(({ model, sizeMB, fits, reason, cached }) => {
+                const tps = device.speeds[model.id];
+                const speed = tps === 0 ? 'Cerró la app al cargar' : tps ? `${tps < 5 ? 'Lenta' : 'Rápida'} aquí (${tps.toFixed(0)} palabras/s aprox.)` : '';
+                return (
+                  <ModelOption key={model.key} checked={form.brain === model.key} disabled={!fits}
+                    onSelect={() => set({ brain: model.key })}
+                    title={model.label}
+                    detail={[fmtSize(sizeMB), cached ? 'descargada' : null, fits ? null : reason].filter(Boolean).join(' · ')}
+                    note={[model.blurb, speed].filter(Boolean).join(' ')} />
+                );
+              })}
             </div>
           </Section>
 

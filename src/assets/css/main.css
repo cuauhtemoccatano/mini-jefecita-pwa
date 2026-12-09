@@ -181,7 +181,8 @@
     width: 100%;
     text-align: left;
   }
-  button.row { transition: background-color 150ms ease; }
+  button.row, label.row { transition: background-color 150ms ease; }
+  label.row:has(input:focus-visible) { outline: 2px solid var(--primary-text); outline-offset: -2px; }
   button.row:active { background: var(--ink-high); }
 
   .section-title {

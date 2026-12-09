@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { detectDeviceType, pickProfile, probeWebGPU } from '../device_profile.js';
+import { pickProfile, probeDevice } from '../device_profile.js';
 
 const MAX_CHAT_HISTORY = 60; // mensajes guardados en el dispositivo
 
@@ -29,6 +29,18 @@ const DEFAULT_HEALTH = {
 
 const LEGACY_KEYS = ['user_settings', 'health_data'];
 const AI_LOADING_KEY = 'mqa_ai_loading'; // modelo cuya carga está en curso
+const SPEEDS_KEY = 'mqa_model_speeds'; // tokens/s medidos por modelo (0 = cerró la app)
+
+export function loadSpeeds() {
+  try { return JSON.parse(localStorage.getItem(SPEEDS_KEY)) || {}; } catch { return {}; }
+}
+function saveSpeed(modelId, tps) {
+  const speeds = loadSpeeds();
+  const prev = speeds[modelId];
+  // Promedio suave: una respuesta lenta suelta no condena al modelo
+  speeds[modelId] = prev ? prev * 0.7 + tps * 0.3 : tps;
+  localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
+}
 
 /** Reanuda la descarga cuando la app está visible y hay red. */
 let resumeTimer = null;
@@ -137,18 +149,24 @@ export const useStore = create(
         state.setAIState({ status: 'Revisando tu dispositivo…', error: null });
 
         try {
-          const deviceType = detectDeviceType(navigator.userAgent, navigator.maxTouchPoints || 0);
-          const gpu = await probeWebGPU();
-          const profile = pickProfile({ deviceType, level: state.userData.brain, ...gpu });
+          const device = await probeDevice();
+          const { deviceType } = device;
 
           // Protección contra cierres de Safari por memoria: si la carga anterior de un
-          // modelo nunca terminó (la pestaña murió), se salta ese candidato esta vez.
+          // modelo nunca terminó (la pestaña murió), se marca con velocidad 0 para que la
+          // elección automática no lo vuelva a intentar en este dispositivo.
           const crashed = localStorage.getItem(AI_LOADING_KEY);
-          let candidates = profile.candidates;
-          if (crashed && candidates.length > 1 && candidates[0].modelId === crashed) {
-            console.warn(`⚠️ MQA: ${crashed} no terminó de cargar la última vez; uso un modelo más ligero.`);
-            candidates = candidates.slice(1);
+          if (crashed) {
+            console.warn(`⚠️ MQA: ${crashed} no terminó de cargar la última vez; uso uno más ligero.`);
+            const speeds = loadSpeeds();
+            speeds[crashed] = 0;
+            localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
+            localStorage.removeItem(AI_LOADING_KEY);
           }
+          const profile = pickProfile({ ...device, level: state.userData.brain, speeds: loadSpeeds() });
+          let candidates = profile.candidates;
+          // Elegido a mano y fue el que cerró la app: se salta esta vez
+          if (crashed && candidates.length > 1 && candidates[0].modelId === crashed) candidates = candidates.slice(1);
           const labelOf = (id) => candidates.find((c) => c.modelId === id)?.modelLabel || id;
           let current = candidates[0];
 
@@ -171,6 +189,7 @@ export const useStore = create(
               const status = data.progress >= 99 ? `Preparando ${current.modelLabel}…` : `Descargando ${current.modelLabel}${size}`;
               get().setAIState({ status, progress: data.progress || 0 });
             }
+            if (type === 'stats' && current?.modelId) saveSpeed(current.modelId, data.tps);
             if (type === 'ready') {
               localStorage.removeItem(AI_LOADING_KEY);
               resumeAttempts = 0;
