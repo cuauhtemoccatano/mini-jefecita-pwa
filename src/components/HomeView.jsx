@@ -1,146 +1,190 @@
-import React, { useState, useEffect } from 'react';
-import { Sparkles, Activity, Clock, Zap, Leaf } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Bell, Footprints, PenLine, Wind, ChevronRight, Leaf } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { useAI } from '../js/hooks/useAI';
 import { useHealth } from '../js/hooks/useHealth';
 import { getUpdateState, subscribeUpdate, checkForUpdate } from '../js/update_guard.js';
+import { authoredLine, cleanCompanionLine, canSpeakOnHome, dayKey, partOfDay } from '../js/companion.js';
+import { loadActivity, computeStreak, minutesToday } from '../js/activity.js';
+import Orb from './Orb';
 
-/**
- * HomeView (v4.1.0) - Neural React Edition
- * Dashboard principal con percepciones cognitivas en tiempo real.
- */
+let noteInFlight = false; // una sola generación a la vez, aunque Inicio se vuelva a montar
+
+function readJSON(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; }
+}
+
+/** La frase de la compañera para este momento del día: del modelo si es buena, si no, escrita a mano. */
+function useCompanionNote() {
+  const name = useStore((s) => s.userData.name);
+  const note = useStore((s) => s.userData.dailyNote);
+  const setUserData = useStore((s) => s.setUserData);
+  const { healthData, hasData } = useHealth();
+  const { isReady, model, generate } = useAI();
+
+  const day = dayKey();
+  const part = partOfDay();
+  const cached = note && note.day === day && note.part === part ? note : null;
+
+  useEffect(() => {
+    if (cached || noteInFlight || !isReady || !canSpeakOnHome(model)) return;
+    noteInFlight = true;
+    const body = hasData && healthData.steps ? ` Hoy lleva ${healthData.steps} pasos.` : '';
+    const prompt = `Escribe una sola frase breve y cálida (máximo 20 palabras) para ${name}, en español de México y tuteando. Es de ${part}.${body} Responde solo con la frase, sin comillas.`;
+    generate(prompt, () => {}, (final) => {
+      noteInFlight = false;
+      setUserData({ dailyNote: { day, part, text: cleanCompanionLine(final) } });
+    }, { saveToHistory: false, useHistory: false, useMemory: false });
+  }, [isReady, cached]);
+
+  return cached?.text || authoredLine();
+}
+
+function Row({ icon: Icon, title, detail, onClick, trailing }) {
+  return (
+    <button className="row" onClick={onClick}>
+      <Icon size={22} strokeWidth={1.8} className="shrink-0 text-fg-2" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px] leading-snug">{title}</span>
+        {detail && <span className="block truncate text-[14px] text-fg-2">{detail}</span>}
+      </span>
+      {trailing && <span className="shrink-0 text-[14px] text-fg-2">{trailing}</span>}
+      <ChevronRight size={18} className="shrink-0 text-fg-3" aria-hidden="true" />
+    </button>
+  );
+}
+
 export default function HomeView() {
-  const { userData, healthData, setView } = useStore();
-  const { trend } = useHealth();
-  const { isReady, generate, model, status, error } = useAI();
-  const [insight, setInsight] = useState('');
+  const jadeName = useStore((s) => s.userData.jadeName);
+  const setView = useStore((s) => s.setView);
+  const { trend, hasData, healthData } = useHealth();
+  const { isReady, model, status, error } = useAI();
+  const line = useCompanionNote();
   const [update, setUpdate] = useState(getUpdateState);
   useEffect(() => subscribeUpdate(setUpdate), []);
 
-  // Insight cognitivo basado en biometría: una sola vez por sesión
-  useEffect(() => {
-    if (!isReady || insight) return;
-    const prompt = `Escribe una sola frase corta (máximo 12 palabras), poética y alentadora, para ${userData.name}. Datos de hoy: HRV ${healthData.hrv} ms (bajo si < 45), ${healthData.steps} pasos.`;
-    generate(prompt,
-      (chunk) => setInsight(chunk),
-      () => {},
-      { saveToHistory: false, useHistory: false, useMemory: false }
-    );
-  }, [isReady]);
+  const today = useMemo(() => {
+    const reminders = readJSON('mqa_reminders').filter((t) => !t.completed);
+    const activity = loadActivity();
+    const journal = readJSON('mqa_journal_entries');
+    const wroteToday = journal.some((e) => dayKey(new Date(e.date)) === dayKey());
+    return {
+      reminders,
+      minutes: minutesToday(activity),
+      streak: computeStreak(activity),
+      wroteToday,
+    };
+  }, []);
 
-  const cards = [
-    { 
-      id: 'energy', 
-      title: 'Energía Vital', 
-      value: `${healthData?.energy || 85}%`, 
-      icon: Zap, 
-      color: 'text-yellow-400', 
-      bg: 'bg-yellow-400/10' 
-    },
-    { 
-      id: 'hrv', 
-      title: 'Resiliencia', 
-      value: `${healthData?.hrv || 52} ms`, 
-      icon: Activity, 
-      color: 'text-primary', 
-      bg: 'bg-primary/10' 
-    },
-    { 
-      id: 'streak', 
-      title: 'Constancia', 
-      value: `${userData.streak || 7} días`, 
-      icon: Clock, 
-      color: 'text-orange-400', 
-      bg: 'bg-orange-400/10' 
-    }
-  ];
+  const firstReminder = today.reminders[0];
 
   return (
-    <div className="space-y-10 animate-in fade-in duration-700">
-      {/* Smart Suggestion Card */}
-      <div className="bg-white/5 backdrop-blur-[30px] border border-white/10 rounded-[32px] p-8 mt-4 shadow-xl relative overflow-hidden group">
-        <div className="absolute -top-24 -right-24 w-48 h-48 bg-primary/20 blur-[60px] rounded-full group-hover:bg-primary/30 transition-all duration-1000"></div>
-        <div className="relative z-10 space-y-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="text-primary animate-pulse" size={18} />
-            <span className="text-[10px] font-bold text-primary uppercase tracking-[0.2em]">Percepción de {userData.jadeName}</span>
-          </div>
-          <h2 className="text-2xl font-bold text-white tracking-tight leading-tight min-h-[3.5rem]">
-            {insight || "Sintonizando tu estado vital..."}
-          </h2>
-          <p className="text-sm text-neutral-400 leading-relaxed max-w-[280px]">
-            {insight ? "Inferencia neural completada." : "Leyendo biometría y patrones..."}
-          </p>
-        </div>
-      </div>
+    <div className="view">
+      {/* La compañera */}
+      <section className="enter mt-2 flex items-start gap-4" aria-label={`Mensaje de ${jadeName}`}>
+        <button onClick={() => setView('mensajes')} aria-label={`Hablar con ${jadeName}`} className="mt-1 rounded-full">
+          <Orb size={52} />
+        </button>
+        <figure className="min-w-0 flex-1">
+          <blockquote className="font-round text-[22px] font-medium leading-[1.3] tracking-[-0.005em] text-fg" aria-live="polite">
+            {line}
+          </blockquote>
+          <figcaption className="mt-2 text-[14px] text-fg-2">{jadeName}</figcaption>
+        </figure>
+      </section>
 
-      {/* Sugerencia vital (HRV bajo o día muy activo) */}
       {trend && (
         <button
           onClick={() => setView(trend.view)}
-          className="w-full text-left bg-primary/10 border border-primary/20 rounded-[28px] p-6 flex items-center gap-4 active:scale-[0.98] transition-all"
+          className="enter mt-6 flex w-full items-center gap-4 rounded-[22px] p-4 text-left"
+          style={{ background: 'color-mix(in oklch, var(--primary) 14%, var(--ink-raised))' }}
         >
-          <div className="w-11 h-11 rounded-2xl bg-primary/20 flex items-center justify-center shrink-0">
-            <Leaf className="text-primary" size={20} />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-bold text-white">{trend.title}</p>
-            <p className="text-xs text-neutral-300 leading-snug">{trend.desc}</p>
-          </div>
-          <span className="text-xs font-bold text-primary">{trend.actionLabel}</span>
+          <Leaf size={22} className="shrink-0 text-accent" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16px] font-semibold">{trend.title}</span>
+            <span className="block text-[14px] text-fg-2">{trend.desc}</span>
+          </span>
+          <span className="shrink-0 text-[15px] font-semibold text-accent">{trend.actionLabel}</span>
         </button>
       )}
 
-      {/* Metrics Grid */}
-      <div className="grid grid-cols-1 gap-4">
-        <h3 className="text-xs font-bold text-neutral-500 uppercase tracking-widest pl-1">Signos Vitales</h3>
-        <div className="grid grid-cols-2 gap-4">
-          {cards.map(card => {
-            const Icon = card.icon;
-            return (
-              <div key={card.id} className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-[28px] p-6 space-y-3">
-                <div className={`w-10 h-10 rounded-2xl ${card.bg} flex items-center justify-center`}>
-                  <Icon className={card.color} size={20} />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-[10px] font-bold text-neutral-500 uppercase tracking-widest">{card.title}</p>
-                  <p className="text-xl font-bold text-white tracking-tight">{card.value}</p>
-                </div>
+      <h2 className="section-title">Para hoy</h2>
+      <div className="group enter">
+        <Row
+          icon={Bell}
+          title={firstReminder ? firstReminder.text : 'Nada pendiente'}
+          detail={
+            today.reminders.length > 1
+              ? `y ${today.reminders.length - 1} aviso${today.reminders.length > 2 ? 's' : ''} más`
+              : firstReminder ? 'Tu próximo aviso' : 'Agrega algo que no quieras olvidar'
+          }
+          onClick={() => setView('avisos')}
+        />
+        <Row
+          icon={Footprints}
+          title={today.minutes ? `Te moviste ${today.minutes} min` : '¿Te moviste hoy?'}
+          detail={today.streak >= 2
+            ? `${today.streak} días seguidos`
+            : today.minutes ? 'Bien hecho' : 'Registra aunque sean 10 minutos'}
+          onClick={() => setView('ejercicio')}
+        />
+        <Row
+          icon={PenLine}
+          title={today.wroteToday ? 'Ya escribiste hoy' : 'Escribe una línea en tu diario'}
+          detail={today.wroteToday ? 'Puedes agregar algo más' : '¿Qué te dejó el día?'}
+          onClick={() => setView('diario')}
+        />
+        <Row
+          icon={Wind}
+          title="Un minuto para respirar"
+          detail="Respiración guiada"
+          onClick={() => setView('zen')}
+        />
+      </div>
+
+      {hasData && (
+        <>
+          <h2 className="section-title">Tu cuerpo</h2>
+          <dl className="group grid grid-cols-3 !divide-x divide-line [&>*]:!border-t-0">
+            {[
+              ['Pasos', healthData.steps ? healthData.steps.toLocaleString('es-MX') : '—'],
+              ['Variabilidad', Number.isFinite(healthData.hrv) ? `${healthData.hrv} ms` : '—'],
+              ['Sueño', Number.isFinite(healthData.sleep) ? `${healthData.sleep} h` : '—'],
+            ].map(([label, value]) => (
+              <div key={label} className="px-4 py-3">
+                <dt className="text-[13px] text-fg-2">{label}</dt>
+                <dd className="font-round text-[20px] font-semibold">{value}</dd>
               </div>
-            );
-          })}
-        </div>
-      </div>
+            ))}
+          </dl>
+          <p className="mt-2 px-1 text-[13px] text-fg-3">
+            Desde Salud de Apple · {new Date(healthData.syncedAt).toLocaleString('es-MX', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+          </p>
+        </>
+      )}
 
-      {/* Quote / Reflection */}
-      <div className="p-4 text-center italic">
-        <p className="text-neutral-600 text-[13px] leading-relaxed">
-          "La consciencia no es algo que se tiene, es algo que se es."
-        </p>
-      </div>
-
-      {/* Versión instalada + estado de la IA (referencia para saber si la app está actualizada) */}
-      <div className="text-center space-y-1 pb-2">
-        <p className="text-[11px] font-semibold text-neutral-500 tracking-wider">
-          v{__APP_VERSION__} · build {__BUILD_ID__}
-          {update.latest && !update.stale && <span className="text-primary/70"> · al día</span>}
+      {/* Versión y estado de la IA: referencia para saber si la app está al día */}
+      <footer className="mt-12 space-y-1 text-center text-[13px] text-fg-3">
+        <p>
+          Versión {__APP_VERSION__} · build {__BUILD_ID__}
+          {update.latest && !update.stale && <span> · al día</span>}
         </p>
         {update.stale && (
           <button
             onClick={() => { sessionStorage.removeItem('mqa_reloaded_for_build'); checkForUpdate({ force: true }); }}
-            className="text-[11px] font-bold text-primary underline underline-offset-2"
+            className="btn-quiet mt-1 text-accent"
           >
-            Hay una versión nueva (v{update.latest}) · Actualizar
+            Actualizar a la versión {update.latest}
           </button>
         )}
-        <p className="text-[10px] text-neutral-600">
+        <p>
           IA: {error
-            ? 'error al cargar'
+            ? 'no pudo cargar'
             : isReady && model
               ? `${model.modelLabel} · ${model.device === 'webgpu' ? 'GPU' : 'CPU'} · ${model.dtype}`
-              : status || 'inactiva'}
+              : status || 'apagada'}
         </p>
-      </div>
+      </footer>
     </div>
   );
 }

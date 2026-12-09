@@ -1,80 +1,39 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useStore } from '../js/store/useStore';
 
+const INK = { r: 14, g: 13, b: 18 };
+
+const hexToRgb = (hex) => {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+  return m ? { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) } : { r: 0, g: 196, b: 180 };
+};
+const lum = ({ r, g, b }) => {
+  const c = [r, g, b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const mixWhite = ({ r, g, b }, t) => ({ r: r + (255 - r) * t, g: g + (255 - g) * t, b: b + (255 - b) * t });
+const toHex = ({ r, g, b }) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+
 /**
- * Aura (v4.0.0) - React Edition
- * Maneja la atmósfera dinámica del sistema.
+ * Aura: aplica el color que eligió la persona a toda la app.
+ * --primary es el color tal cual; --primary-text se aclara si hace falta para
+ * leerse sobre el fondo (≥ 4.5:1); --primary-contrast es el texto sobre el color.
  */
 export default function Aura() {
-  const { userData, healthData, activeView } = useStore();
-  const [moodState, setMoodState] = useState({
-    color: '#00C4B4',
-    mood: 'default',
-    speed: '25s',
-    blur: '120px'
-  });
+  const auraColor = useStore((s) => s.userData.auraColor);
 
   useEffect(() => {
-    const hour = new Date().getHours();
-    let color = '#00C4B4'; 
-    let mood = 'default';
-    let speed = '25s';
-    let blur = '120px';
+    const rgb = hexToRgb(auraColor);
+    let text = rgb;
+    for (let t = 0.1; contrast(text, INK) < 4.5 && t <= 1; t += 0.1) text = mixWhite(rgb, t);
+    const onPrimary = contrast(rgb, { r: 0, g: 0, b: 0 }) >= contrast(rgb, { r: 255, g: 255, b: 255 }) ? '#000000' : '#FFFFFF';
 
-    // Lógica circadiana
-    if (hour >= 6 && hour < 12) { color = '#00E5FF'; mood = 'morning'; speed = '20s'; }
-    else if (hour >= 12 && hour < 18) { color = '#FFB300'; mood = 'energy'; speed = '15s'; }
-    else if (hour >= 18 && hour < 22) { color = '#9575CD'; mood = 'introspection'; speed = '35s'; }
-    else { color = '#1A237E'; mood = 'calm'; speed = '45s'; blur = '160px'; }
+    const root = document.documentElement.style;
+    root.setProperty('--primary', toHex(rgb));
+    root.setProperty('--primary-text', toHex(text));
+    root.setProperty('--primary-contrast', onPrimary);
+  }, [auraColor]);
 
-    // Lógica de estrés (HRV)
-    const currentHRV = healthData?.hrv ?? 70;
-    if (currentHRV < 45) {
-      color = '#00C4B4'; mood = 'calm'; speed = '50s'; blur = '200px';
-    }
-
-    // Lógica por vista
-    if (activeView === 'diario') { color = '#7E57C2'; mood = 'introspection'; speed = '40s'; }
-    if (activeView === 'ejercicio') { color = '#FF7043'; mood = 'energy'; speed = '10s'; blur = '80px'; }
-    if (activeView === 'zen') { color = '#00C4B4'; mood = 'calm'; speed = '40s'; }
-
-    const primaryColor = userData.auraColor || color;
-    
-    // Aplicar variables CSS globales
-    document.documentElement.style.setProperty('--primary', primaryColor);
-    document.documentElement.style.setProperty('--aura-glow', `${primaryColor}33`);
-    
-    // Calcular contraste APCA-like simple
-    const hexToRgb = (hex) => {
-      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-      return result ? {
-        r: parseInt(result[1], 16),
-        g: parseInt(result[2], 16),
-        b: parseInt(result[3], 16)
-      } : { r: 0, g: 196, b: 180 };
-    };
-
-    const rgb = hexToRgb(primaryColor);
-    const brightness = (rgb.r * 299 + rgb.g * 587 + rgb.b * 114) / 1000;
-    const contrastColor = brightness > 165 ? '#000000' : '#FFFFFF';
-    document.documentElement.style.setProperty('--primary-contrast', contrastColor);
-    document.documentElement.style.setProperty('--secondary-text', brightness > 165 ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.7)');
-
-    setMoodState({ color: primaryColor, mood, speed, blur });
-  }, [userData.auraColor, healthData.hrv, activeView]);
-
-  return (
-    <div 
-      className="aura-container" 
-      data-mood={moodState.mood}
-      style={{
-        '--aura-speed': moodState.speed,
-        '--aura-blur': moodState.blur
-      }}
-    >
-      <div className="aura-blob aura-1"></div>
-      <div className="aura-blob aura-2"></div>
-      <div className="aura-blob aura-3"></div>
-    </div>
-  );
+  return <div className="ambient" aria-hidden="true" />;
 }

@@ -1,109 +1,122 @@
-import React, { useState, useEffect } from 'react';
-import { Bell, Plus, CheckCircle2, Circle, Trash2 } from 'lucide-react';
-import { useStore } from '../js/store/useStore';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, Circle, CheckCircle2, X } from 'lucide-react';
 
-/**
- * RemindersView (v4.0.0) - React Edition
- * Gestor de avisos y tareas con interfaz táctil fluida.
- */
+const KEY = 'mqa_reminders';
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
+const save = (list) => localStorage.setItem(KEY, JSON.stringify(list));
+
 export default function RemindersView() {
-  const [tasks, setTasks] = useState([]);
+  const [tasks, setTasks] = useState(load);
   const [input, setInput] = useState('');
+  const [removed, setRemoved] = useState(null); // { task, index } para deshacer
+  const undoTimer = useRef(null);
 
-  useEffect(() => {
-    const stored = JSON.parse(localStorage.getItem('mqa_reminders') || '[]');
-    setTasks(stored);
-  }, []);
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
 
-  const addTask = () => {
-    if (!input.trim()) return;
-    const newTask = {
-      id: Date.now(),
-      text: input.trim(),
-      completed: false,
-      date: new Date().toISOString()
-    };
-    const updated = [...tasks, newTask];
-    setTasks(updated);
-    save(updated);
+  const update = (next) => { setTasks(next); save(next); };
+
+  const add = (e) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+    update([...tasks, { id: Date.now(), text, completed: false, date: new Date().toISOString() }]);
     setInput('');
-    if (window.navigator?.vibrate) window.navigator.vibrate(10);
+    window.navigator?.vibrate?.(10);
   };
 
-  const toggleTask = (id) => {
-    const updated = tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t);
-    setTasks(updated);
-    save(updated);
-    if (window.navigator?.vibrate) window.navigator.vibrate([5, 10]);
+  const toggle = (id) => {
+    update(tasks.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)));
+    window.navigator?.vibrate?.(8);
   };
 
-  const removeTask = (id) => {
-    const updated = tasks.filter(t => t.id !== id);
-    setTasks(updated);
-    save(updated);
+  const remove = (id) => {
+    const index = tasks.findIndex((t) => t.id === id);
+    if (index < 0) return;
+    setRemoved({ task: tasks[index], index });
+    update(tasks.filter((t) => t.id !== id));
+    clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setRemoved(null), 5000);
   };
 
-  const save = (data) => {
-    localStorage.setItem('mqa_reminders', JSON.stringify(data));
+  const undo = () => {
+    if (!removed) return;
+    const next = tasks.slice();
+    next.splice(removed.index, 0, removed.task);
+    update(next);
+    setRemoved(null);
   };
+
+  const pending = tasks.filter((t) => !t.completed);
+  const done = tasks.filter((t) => t.completed);
+
+  const Item = ({ task }) => (
+    <li className="row !gap-2 !py-1 !pl-1">
+      <button
+        className="icon-btn"
+        role="checkbox"
+        aria-checked={task.completed}
+        aria-label={task.completed ? `Marcar pendiente: ${task.text}` : `Marcar hecho: ${task.text}`}
+        onClick={() => toggle(task.id)}
+      >
+        {task.completed
+          ? <CheckCircle2 size={24} className="text-accent" />
+          : <Circle size={24} strokeWidth={1.6} className="text-fg-3" />}
+      </button>
+      <span className={`min-w-0 flex-1 break-words text-[16px] ${task.completed ? 'text-fg-3 line-through' : ''}`}>
+        {task.text}
+      </span>
+      <button className="icon-btn" aria-label={`Borrar: ${task.text}`} onClick={() => remove(task.id)}>
+        <X size={18} className="text-fg-3" />
+      </button>
+    </li>
+  );
 
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-5 duration-700">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold text-white flex items-center gap-3">
-          Próximos Avisos <Bell className="text-primary" size={24} />
-        </h1>
-        <p className="text-xs text-neutral-500 font-bold uppercase tracking-widest pl-1">Organización Neuronal</p>
-      </header>
-
-      <div className="bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[28px] p-2 pr-6 flex items-center gap-2">
-        <input 
-          type="text" 
-          className="flex-1 bg-transparent border-none px-6 py-4 text-white focus:outline-none placeholder:text-neutral-600 font-medium"
-          placeholder="¿Qué debo recordarte?"
+    <div className="view">
+      <form onSubmit={add} className="enter mt-2 flex gap-2">
+        <label className="sr-only" htmlFor="new-reminder">Nuevo aviso</label>
+        <input
+          id="new-reminder"
+          type="text"
+          className="field flex-1"
+          placeholder="¿Qué te recuerdo?"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && addTask()}
+          enterKeyHint="done"
+          autoComplete="off"
         />
-        <button 
-          onClick={addTask}
-          className="bg-primary p-3 rounded-2xl text-black shadow-lg shadow-primary/20 hover:brightness-110 active:scale-90 transition-all"
-        >
-          <Plus size={24} />
+        <button type="submit" className="btn-primary !px-4" disabled={!input.trim()} aria-label="Agregar aviso">
+          <Plus size={22} />
         </button>
-      </div>
+      </form>
 
-      <div className="space-y-4">
-        {tasks.length > 0 ? (
-          <div className="grid gap-3">
-            {tasks.map(task => (
-              <div 
-                key={task.id}
-                onClick={() => toggleTask(task.id)}
-                className={`bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[24px] p-5 flex items-center gap-4 transition-all active:scale-[0.98] cursor-pointer ${task.completed ? 'opacity-40 grayscale-[0.5]' : ''}`}
-              >
-                <div className="flex-shrink-0">
-                  {task.completed ? <CheckCircle2 className="text-primary" /> : <Circle className="text-neutral-600" />}
-                </div>
-                <span className={`flex-1 text-[15px] font-medium text-white ${task.completed ? 'line-through decoration-primary/50' : ''}`}>
-                  {task.text}
-                </span>
-                <button 
-                  onClick={(e) => { e.stopPropagation(); removeTask(task.id); }}
-                  className="p-2 text-neutral-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="bg-white/2 backdrop-blur-md rounded-[32px] border border-white/5 border-dashed p-12 flex flex-col items-center justify-center gap-4">
-            <Bell size={40} className="text-neutral-800" />
-            <p className="text-sm text-neutral-600 font-medium text-center">No tienes avisos pendientes.<br/>Disfruta la calma.</p>
+      <div className="h-12 pt-2" aria-live="polite">
+        {removed && (
+          <div className="flex items-center justify-between rounded-full bg-raised py-1 pl-4 pr-1 text-[14px]">
+            <span className="truncate text-fg-2">Borré “{removed.task.text}”</span>
+            <button className="btn-quiet !min-h-9 !bg-transparent text-accent" onClick={undo}>Deshacer</button>
           </div>
         )}
       </div>
+
+      {pending.length ? (
+        <>
+          <h2 className="section-title !mt-2">Pendientes</h2>
+          <ul className="group">{pending.map((t) => <Item key={t.id} task={t} />)}</ul>
+        </>
+      ) : (
+        <div className="mt-10 text-center">
+          <p className="font-round text-[20px] font-semibold">Nada pendiente</p>
+          <p className="mt-1 text-[15px] text-fg-2">Escribe arriba lo que no quieras olvidar.</p>
+        </div>
+      )}
+
+      {done.length > 0 && (
+        <>
+          <h2 className="section-title">Hechos</h2>
+          <ul className="group">{done.map((t) => <Item key={t.id} task={t} />)}</ul>
+        </>
+      )}
     </div>
   );
 }

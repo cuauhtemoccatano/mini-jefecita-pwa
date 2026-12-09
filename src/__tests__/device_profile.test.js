@@ -55,7 +55,7 @@ describe('pickProfile (manual)', () => {
   it('ULTRA en iPhone baja a Qwen 0.5B para no agotar memoria', () => {
     expect(pickProfile({ deviceType: 'iphone', level: 'ULTRA', webgpu: true }).modelId).toBe(MODELS.QWEN_05B.id);
   });
-  it('ESENCIAL respeta la elección', () => {
-    expect(pickProfile({ deviceType: 'mac', level: 'ESENCIAL', webgpu: true }).modelId).toBe(MODELS.SMOL_135M.id);
+  it('ESENCIAL (nivel retirado) cae en Qwen, nunca en SmolLM2', () => {
+    expect(pickProfile({ deviceType: 'mac', level: 'ESENCIAL', webgpu: true }).modelId).toBe(MODELS.QWEN_05B.id);
   });
 });

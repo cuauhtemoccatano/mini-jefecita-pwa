@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.0 — 2026-12-09
+
+### Diseño
+- Sistema visual nuevo ("Presencia"): fondo de noche, un solo acento (el color del aura) y la esfera del onboarding como presencia de la IA en toda la app.
+- Se retiró `style.css` (1,883 líneas). Su `* { margin:0; padding:0 }` sin capa anulaba todos los espaciados de Tailwind.
+- Tipografía del sistema (SF Pro y SF Pro Rounded); ya no se descarga Outfit de Google Fonts.
+- iPad: riel lateral con etiquetas y encabezado arriba (antes quedaba fuera de la pantalla). Mac: barra lateral.
+- iPhone: `viewport-fit=cover` y áreas seguras; el zoom ya no está bloqueado.
+- Inicio: frase de la IA validada y guardada por momento del día (con frases propias de respaldo), lista "Para hoy" y datos de salud solo si llegaron de verdad.
+- Calma: respiración guiada 4 s / 6 s en lugar del icosaedro de three.js (se quitó la dependencia).
+- Salud: racha por días distintos, semana visible y tiempos rápidos.
+- Avisos: casillas y borrar de 44 px, deshacer al borrar, pendientes y hechos separados.
+- Diario, Conversar, Ajustes (hoja inferior) y bienvenida rediseñados, con textos en español sencillo.
+- Se quitaron el botón flotante y el "Comando Neuronal" (duplicaban Conversar).
+
+### Correcciones
+- Ya no se muestran valores inventados (85 % de energía, 7 días de racha, HRV 52).
+- SmolLM2 se retiró: casi no habla español. El nivel "Esencial" ahora usa Qwen 2.5.
+
 ## [4.2.2] - 2026-12-09
 ### Fixed
 - **Actualizaciones en Safari/PWA:** `index.html` ya no se precachea; la navegación va red-primero (con copia offline). Antes Safari abría siempre el HTML viejo y por tanto el bundle viejo.

@@ -7,7 +7,7 @@
  *  · WebGPU existe en Safari 26 (iOS, iPadOS y macOS). Sin WebGPU se usa WASM.
  *  · Llama 1B: q4f16 si el adaptador soporta `shader-f16` (1.1 GB), si no q4 (1.7 GB).
  *  · Qwen 0.5B: SIEMPRE q4 (786 MB). En q4f16 genera texto sin sentido.
- *  · SmolLM2 135M: muy ligero pero casi no habla español; solo si se elige a mano.
+ *  · SmolLM2 135M se retiró en 4.3.0: casi no habla español.
  *  · En iPhone nunca más de ~0.5B parámetros (memoria del proceso de Safari).
  *  · Mac e iPad con WebGPU: Llama 1B (mejor español); Qwen 0.5B como respaldo.
  */
@@ -15,7 +15,6 @@
 export const MODELS = {
   LLAMA_1B: { id: 'onnx-community/Llama-3.2-1B-Instruct-ONNX', label: 'Llama 3.2 1B', f16Safe: true },
   QWEN_05B: { id: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen 2.5 0.5B', f16Safe: false },
-  SMOL_135M: { id: 'onnx-community/SmolLM2-135M-Instruct-ONNX-MHA', label: 'SmolLM2 135M', f16Safe: false },
 };
 
 // Nivel elegido manualmente en Ajustes -> modelo
@@ -23,7 +22,7 @@ const LEVEL_MODELS = {
   ULTRA: MODELS.LLAMA_1B,
   PRO: MODELS.QWEN_05B,
   AVANZADO: MODELS.QWEN_05B,
-  ESENCIAL: MODELS.SMOL_135M,
+  ESENCIAL: MODELS.QWEN_05B, // SmolLM2 se retiró: casi no habla español
 };
 
 export function detectDeviceType(ua = '', maxTouchPoints = 0) {

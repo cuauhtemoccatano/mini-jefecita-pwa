@@ -13,6 +13,7 @@ const DEFAULT_USER = {
   streak: 0,
   remindersCount: 0,
   chatHistory: [],
+  dailyNote: null, // { day, part, text } frase de la IA para Inicio, una por momento del día
   onboarded: false,
 };
 
@@ -23,6 +24,7 @@ const DEFAULT_HEALTH = {
   heartRate: 70,
   sleep: 8,
   cycleDay: null,
+  syncedAt: null, // sin fecha = nunca llegaron datos reales (no se muestran)
 };
 
 const LEGACY_KEYS = ['user_settings', 'health_data'];
@@ -77,7 +79,7 @@ export const useStore = create(
 
         if (!Object.keys(update).length) return null;
 
-        get().setHealthData(update);
+        get().setHealthData({ ...update, syncedAt: Date.now() });
         // Quitar los parámetros para que una recarga no vuelva a aplicarlos
         const clean = new URL(window.location.href);
         [...intFields, 'sleep'].forEach((k) => clean.searchParams.delete(k));
@@ -111,7 +113,7 @@ export const useStore = create(
         if (state.aiState.isReady || state.worker || state._aiInitializing) return;
         set({ _aiInitializing: true });
 
-        state.setAIState({ status: 'Escaneando hardware...', error: null });
+        state.setAIState({ status: 'Revisando tu dispositivo…', error: null });
 
         try {
           const deviceType = detectDeviceType(navigator.userAgent, navigator.maxTouchPoints || 0);
@@ -136,7 +138,7 @@ export const useStore = create(
             if (type === 'loading') {
               current = { ...current, ...data, modelLabel: labelOf(data.modelId) };
               localStorage.setItem(AI_LOADING_KEY, data.modelId);
-              get().setAIState({ model: current, progress: 0, status: `Preparando ${current.modelLabel}...` });
+              get().setAIState({ model: current, progress: 0, status: `Preparando ${current.modelLabel}…` });
             }
             if (type === 'progress') {
               const size = data.totalMB ? ` · ${data.loadedMB}/${data.totalMB} MB` : '';
@@ -145,28 +147,28 @@ export const useStore = create(
             if (type === 'ready') {
               localStorage.removeItem(AI_LOADING_KEY);
               const model = data.device ? { ...current, ...data } : get().aiState.model;
-              get().setAIState({ isReady: true, status: 'Conexión Establecida', progress: 100, model });
+              get().setAIState({ isReady: true, status: 'Lista', progress: 100, model });
               console.log(`✨ MQA: ${model.modelLabel} listo vía ${model.device} (${model.dtype}) en ${deviceType}`);
             }
             if (type === 'error' && data?.context === 'init') {
               localStorage.removeItem(AI_LOADING_KEY);
-              get().setAIState({ error: data.message, status: 'Error de Vínculo', isReady: false });
+              get().setAIState({ error: data.message, status: 'No pude cargar', isReady: false });
               workerInstance.terminate();
               set({ worker: null });
             }
           };
           workerInstance.onerror = (e) => {
-            get().setAIState({ error: e.message || 'Worker falló', status: 'Fallo Crítico', isReady: false });
+            get().setAIState({ error: e.message || 'Worker falló', status: 'No pude cargar', isReady: false });
           };
 
-          get().setAIState({ model: current, status: `Preparando ${current.modelLabel}...` });
+          get().setAIState({ model: current, status: `Preparando ${current.modelLabel}…` });
           workerInstance.postMessage({
             type: 'init',
             data: { candidates: candidates.map(({ modelId, device, dtype }) => ({ modelId, device, dtype })) }
           });
           set({ worker: workerInstance });
         } catch (err) {
-          get().setAIState({ error: err.message, status: 'Fallo Crítico' });
+          get().setAIState({ error: err.message, status: 'No pude cargar' });
         } finally {
           set({ _aiInitializing: false });
         }

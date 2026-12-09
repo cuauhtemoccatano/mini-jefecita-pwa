@@ -1,243 +1,185 @@
-import React, { useState, useEffect } from 'react';
-import { Palette, Brain, X, Check, RefreshCw, KeyRound } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Check, ChevronDown } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { clearAppCaches } from '../js/cache_utils.js';
 import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
 import { syncProfile } from '../js/rag_engine.js';
 
-// Campos que este panel puede editar. Nunca se reescribe chatHistory, streak, etc.
+// Campos que este panel puede editar. Nunca se reescribe chatHistory, etc.
 const EDITABLE = ['name', 'jadeName', 'auraColor', 'auraPreset', 'brain'];
 const pickEditable = (u) => Object.fromEntries(EDITABLE.map((k) => [k, u[k]]));
 
-/**
- * SettingsModal (v4.0.0) - React Edition
- * Panel de control sensorial y neuronal para Mini Jefecita.
- * Gestiona personalización de aura, identidad y selección de cerebro IA.
- */
-export default function SettingsModal({ isOpen, onClose }) {
-  const { userData, setUserData, reloadAI, aiState } = useStore();
+const AURAS = [
+  { id: 'jade', color: '#00C4B4', title: 'Jade' },
+  { id: 'sapphire', color: '#4FC3F7', title: 'Zafiro' },
+  { id: 'amethyst', color: '#9575CD', title: 'Amatista' },
+  { id: 'rose', color: '#F48FB1', title: 'Rosa' },
+  { id: 'gold', color: '#FFB300', title: 'Oro' },
+  { id: 'amber', color: '#FF8A50', title: 'Ámbar' },
+];
 
-  // Estado local para edición; se recarga cada vez que se abre el panel
-  const [formData, setFormData] = useState(() => pickEditable(userData));
+const BRAINS = [
+  { id: 'AUTO', label: 'Automática', hint: 'Elige el mejor modelo para este dispositivo. Recomendado.' },
+  { id: 'ULTRA', label: 'Más capaz · Llama 3.2 1B', hint: 'Mejores respuestas. Para Mac y iPad.' },
+  { id: 'PRO', label: 'Más ligera · Qwen 2.5 0.5B', hint: 'Carga más rápido y usa menos memoria. Para iPhone.' },
+];
+
+function Section({ title, children, note }) {
+  return (
+    <section className="mt-7 first:mt-2">
+      <h3 className="mb-2 px-1 text-[15px] font-semibold text-fg-2">{title}</h3>
+      {children}
+      {note && <p className="mt-2 px-1 text-[13px] text-fg-3">{note}</p>}
+    </section>
+  );
+}
+
+export default function SettingsModal({ isOpen, onClose }) {
+  const userData = useStore((s) => s.userData);
+  const setUserData = useStore((s) => s.setUserData);
+  const reloadAI = useStore((s) => s.reloadAI);
+  const aiState = useStore((s) => s.aiState);
+
+  const [form, setForm] = useState(() => pickEditable(userData));
   const [vaultReady, setVaultReady] = useState(true);
   const [vaultKey, setVaultKey] = useState('');
   const [vaultMsg, setVaultMsg] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
-    setFormData(pickEditable(useStore.getState().userData));
+    const current = pickEditable(useStore.getState().userData);
+    if (!BRAINS.some((b) => b.id === current.brain)) current.brain = 'AUTO';
+    setForm(current);
     setVaultKey('');
     setVaultMsg('');
     hasVaultKey().then(setVaultReady);
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSave = () => {
-    const brainChanged = formData.brain !== userData.brain;
-    setUserData(formData);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  const save = () => {
+    const brainChanged = form.brain !== userData.brain;
+    setUserData({ ...form, name: form.name.trim() || userData.name, jadeName: form.jadeName.trim() || userData.jadeName });
     syncProfile();
     onClose();
-
-    // Si cambió la potencia de IA, cargar el modelo correspondiente
     if (brainChanged && (aiState.isReady || aiState.error)) reloadAI();
-
-    // Disparar sincronización visual legacy (si es necesario)
-    if (window.syncAtmosphereMatrix) {
-        window.syncAtmosphereMatrix();
-    }
   };
 
-  const handleUnlockVault = async () => {
-    if (vaultKey.length < 4) { setVaultMsg('Mínimo 4 caracteres.'); return; }
+  const activateVault = async () => {
+    if (vaultKey.length < 4) { setVaultMsg('Necesita al menos 4 caracteres.'); return; }
     await unlockVault(vaultKey);
     await syncProfile();
     setVaultKey('');
     setVaultReady(true);
-    setVaultMsg('Llave activa en este dispositivo.');
+    setVaultMsg('Listo. Tu llave está activa en este dispositivo.');
   };
 
-  const handleHardReset = async () => {
-    const confirmed = window.confirm('¿Forzar actualización? Se limpiará el caché y se reiniciará la app para asegurar la última versión.');
-    if (!confirmed) return;
-
+  const repair = async () => {
+    if (!window.confirm('¿Reparar la app? Se borra lo que la app tiene guardado para funcionar sin internet y se vuelve a abrir. Tus datos y la IA descargada se conservan.')) return;
     try {
-      // 1. Unregister all service workers
       if ('serviceWorker' in navigator) {
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        for (const registration of registrations) {
-          await registration.unregister();
-        }
+        for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
       }
-
-      // 2. Delete app caches (los modelos de IA se conservan)
       await clearAppCaches();
-
-      // 3. Clear session storage (to reset update guard)
       sessionStorage.clear();
-
-      // 4. Final force reload
-      window.location.href = window.location.origin + '?v=' + Date.now();
-    } catch (error) {
-      console.error('Error durante el reset forzado:', error);
+      window.location.href = `${window.location.origin}?v=${Date.now()}`;
+    } catch (err) {
+      console.error('Reparar la app:', err);
       window.location.reload();
     }
   };
 
-  const auraPresets = [
-    { id: 'jade', color: '#00C4B4', title: 'Jade' },
-    { id: 'sapphire', color: '#00E5FF', title: 'Zafiro' },
-    { id: 'amethyst', color: '#9575CD', title: 'Amatista' },
-    { id: 'obsidian', color: '#1A237E', title: 'Obsidiana' },
-    { id: 'gold', color: '#FFB300', title: 'Oro' },
-    { id: 'amber', color: '#FB8C00', title: 'Ámbar' },
-  ];
+  const brain = BRAINS.find((b) => b.id === form.brain) || BRAINS[0];
 
   return (
-    <div className="fixed inset-0 z-[7000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
-      <div className="w-full max-w-md bg-neutral-900/90 backdrop-blur-[40px] border border-white/10 rounded-[32px] overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300">
-        <header className="p-6 border-b border-white/5 flex justify-between items-center">
-          <div className="flex flex-col">
-            <h2 className="text-xl font-bold text-white tracking-tight">Ajustes de Consciencia</h2>
-            <span className="text-[10px] text-primary/70 font-bold uppercase tracking-[0.2em]">Neural System v{__APP_VERSION__}</span>
-          </div>
-          <button 
-            onClick={onClose} 
-            className="p-2 text-neutral-400 hover:text-white hover:bg-white/5 rounded-full transition-all"
-          >
-            <X size={24} />
-          </button>
+    <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center md:p-6" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <button className="sheet-backdrop enter absolute inset-0" aria-label="Cerrar ajustes" onClick={onClose} />
+      <div className="sheet enter relative flex max-h-[92dvh] w-full max-w-[520px] flex-col">
+        <header className="flex items-center justify-between px-5 pb-2 pt-4">
+          <h2 id="settings-title" className="font-round text-[22px] font-bold">Ajustes</h2>
+          <button className="icon-btn -mr-2" aria-label="Cerrar" onClick={onClose}><X size={22} /></button>
         </header>
 
-        <div className="p-6 space-y-8 overflow-y-auto max-h-[60vh] custom-scrollbar">
-          {/* Aura Selection */}
-          <div className="space-y-4">
-            <label className="flex items-center gap-2 text-sm font-semibold text-neutral-300 uppercase tracking-widest">
-              <Palette size={16} className="text-primary" /> Personalización de Aura
-            </label>
-            <div className="grid grid-cols-6 gap-3">
-              {auraPresets.map(preset => (
-                <button
-                  key={preset.id}
-                  onClick={() => setFormData({ ...formData, auraPreset: preset.id, auraColor: preset.color })}
-                  className={`aspect-square rounded-2xl transition-all duration-300 relative flex items-center justify-center ${
-                    formData.auraPreset === preset.id 
-                    ? 'scale-110 shadow-[0_0_15px_rgba(0,196,180,0.4)] border-2 border-white/20' 
-                    : 'opacity-40 hover:opacity-100 border border-transparent'
-                  }`}
-                  style={{ backgroundColor: preset.color }}
-                  title={preset.title}
-                >
-                  {formData.auraPreset === preset.id && <Check size={16} className="text-black" />}
-                </button>
-              ))}
-              <div className="relative group aspect-square rounded-2xl border-2 border-dashed border-white/20 hover:border-primary/50 transition-all overflow-hidden">
-                <input 
-                  type="color" 
-                  value={formData.auraColor}
-                  onChange={(e) => setFormData({ ...formData, auraPreset: 'custom', auraColor: e.target.value })}
-                  className="absolute inset-[-50%] w-[200%] h-[200%] cursor-pointer bg-transparent opacity-0"
-                />
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-neutral-400 text-xs">
-                    HEX
-                </div>
-              </div>
-            </div>
-            <p className="text-[11px] text-neutral-500 italic pl-1">Jade modula su atmósfera según tu elección sensorial.</p>
-          </div>
-
-          {/* Identity */}
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-400 uppercase tracking-widest pl-1">Tu Identidad</label>
-              <input 
-                type="text" 
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-white focus:outline-none focus:border-primary/50 focus:bg-white/10 transition-all font-medium"
-                placeholder="Tu nombre..."
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-400 uppercase tracking-widest pl-1">Nombre de tu IA</label>
-              <input 
-                type="text" 
-                value={formData.jadeName}
-                onChange={(e) => setFormData({ ...formData, jadeName: e.target.value })}
-                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-white focus:outline-none focus:border-primary/50 focus:bg-white/10 transition-all font-medium"
-                placeholder="Ej: Jade, Alexa..."
-              />
-            </div>
-          </div>
-
-          {/* Brain Level */}
-          <div className="space-y-4">
-            <label className="flex items-center gap-2 text-sm font-semibold text-neutral-300 uppercase tracking-widest">
-              <Brain size={16} className="text-primary" /> Potencia de IA
-            </label>
-            <div className="relative group">
-              <select 
-                value={formData.brain}
-                onChange={(e) => setFormData({ ...formData, brain: e.target.value })}
-                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-white appearance-none cursor-pointer focus:outline-none focus:border-primary/50 transition-all hover:bg-white/10"
-              >
-                <option value="AUTO" className="bg-neutral-900">Auto (según tu dispositivo)</option>
-                <option value="ULTRA" className="bg-neutral-900">Ultra · Llama 3.2 1B (Mac, iPad)</option>
-                <option value="PRO" className="bg-neutral-900">Pro · Qwen 2.5 0.5B (iPhone)</option>
-                <option value="ESENCIAL" className="bg-neutral-900">Esencial · SmolLM2 (muy ligero, casi solo inglés)</option>
-              </select>
-              <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-neutral-500">
-                <Palette size={14} />
-              </div>
-            </div>
-          </div>
-
-          {/* Llave Maestra (solo si este dispositivo no la tiene activa) */}
-          {!vaultReady && (
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-sm font-semibold text-neutral-300 uppercase tracking-widest">
-                <KeyRound size={16} className="text-primary" /> Llave Maestra
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+          <Section title="Nombres">
+            <div className="group">
+              <label className="row !min-h-[52px] !py-1">
+                <span className="w-[120px] shrink-0 text-[16px]">Tu nombre</span>
+                <input className="min-w-0 flex-1 bg-transparent py-3 text-right text-[16px] text-fg-2 outline-none focus:text-fg"
+                  value={form.name} onChange={(e) => set({ name: e.target.value })} autoComplete="given-name" />
               </label>
-              <p className="text-[11px] text-neutral-500 pl-1">Escríbela para activar el cifrado y la memoria en la nube en este dispositivo.</p>
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={vaultKey}
-                  onChange={(e) => setVaultKey(e.target.value)}
-                  className="flex-1 bg-white/5 border border-white/10 rounded-2xl px-5 py-3 text-white focus:outline-none focus:border-primary/50"
-                  placeholder="Tu llave..."
-                />
-                <button onClick={handleUnlockVault} className="bg-primary/20 text-primary px-4 rounded-2xl font-bold text-sm">Activar</button>
-              </div>
+              <label className="row !min-h-[52px] !py-1">
+                <span className="w-[120px] shrink-0 text-[16px]">Nombre de tu IA</span>
+                <input className="min-w-0 flex-1 bg-transparent py-3 text-right text-[16px] text-fg-2 outline-none focus:text-fg"
+                  value={form.jadeName} onChange={(e) => set({ jadeName: e.target.value })} autoComplete="off" />
+              </label>
             </div>
-          )}
-          {vaultMsg && <p className="text-[11px] text-primary pl-1">{vaultMsg}</p>}
+          </Section>
 
-          {/* Infrastructure / Maintenance */}
-          <div className="pt-4 border-t border-white/5 space-y-4">
-            <label className="flex items-center gap-2 text-[10px] font-bold text-neutral-500 uppercase tracking-[0.2em] px-1">
-              Infraestructura & Mantenimiento
-            </label>
-            <button
-              onClick={handleHardReset}
-              className="w-full flex items-center justify-center gap-3 bg-white/5 hover:bg-red-500/10 border border-white/10 hover:border-red-500/30 py-4 rounded-2xl text-neutral-400 hover:text-red-400 transition-all group"
-            >
-              <RefreshCw size={18} className="group-active:rotate-180 transition-transform duration-500" />
-              <span className="text-sm font-bold">Forzar Actualización Crítica</span>
-            </button>
-            <p className="text-[10px] text-neutral-600 text-center px-4 leading-relaxed">
-              Usa esto si la app no refleja cambios recientes. Limpia el caché de la app; los modelos de IA descargados se conservan.
-            </p>
-          </div>
+          <Section title="Color">
+            <div className="grid grid-cols-7 gap-1" role="radiogroup" aria-label="Color de la app">
+              {AURAS.map((a) => {
+                const on = form.auraPreset === a.id;
+                return (
+                  <button key={a.id} role="radio" aria-checked={on} aria-label={a.title}
+                    onClick={() => set({ auraPreset: a.id, auraColor: a.color })}
+                    className="flex flex-col items-center gap-1.5">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full"
+                      style={{ background: a.color, boxShadow: on ? '0 0 0 2px var(--ink), 0 0 0 4px var(--fg)' : 'none' }}>
+                      {on && <Check size={18} strokeWidth={2.6} color="#000" />}
+                    </span>
+                    <span className={`text-[11px] ${on ? 'text-fg' : 'text-fg-3'}`}>{a.title}</span>
+                  </button>
+                );
+              })}
+              <label className="flex cursor-pointer flex-col items-center gap-1.5">
+                <span className="relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-full"
+                  style={{ background: 'conic-gradient(#f87171, #fbbf24, #34d399, #60a5fa, #a78bfa, #f87171)',
+                    boxShadow: form.auraPreset === 'custom' ? '0 0 0 2px var(--ink), 0 0 0 4px var(--fg)' : 'none' }}>
+                  <input type="color" value={form.auraColor} aria-label="Elegir otro color"
+                    onChange={(e) => set({ auraPreset: 'custom', auraColor: e.target.value })}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </span>
+                <span className={`text-[11px] ${form.auraPreset === 'custom' ? 'text-fg' : 'text-fg-3'}`}>Otro</span>
+              </label>
+            </div>
+          </Section>
+
+          <Section title="Inteligencia" note={brain.hint}>
+            <div className="relative">
+              <select value={form.brain} onChange={(e) => set({ brain: e.target.value })}
+                aria-label="Modelo de inteligencia" className="field appearance-none pr-12">
+                {BRAINS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+              </select>
+              <ChevronDown size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-fg-3" />
+            </div>
+          </Section>
+
+          {!vaultReady && (
+            <Section title="Llave Maestra" note="Escríbela para cifrar tus datos y poder recuperarlos en otro dispositivo.">
+              <div className="flex gap-2">
+                <input type="password" value={vaultKey} onChange={(e) => setVaultKey(e.target.value)}
+                  className="field flex-1" placeholder="Tu llave" aria-label="Llave Maestra" autoComplete="current-password" />
+                <button onClick={activateVault} className="btn-quiet !min-h-[50px]">Activar</button>
+              </div>
+            </Section>
+          )}
+          {vaultMsg && <p className="mt-2 px-1 text-[14px] text-accent" role="status">{vaultMsg}</p>}
+
+          <Section title="Si algo no funciona" note="Úsalo si la app no muestra los cambios más recientes.">
+            <button className="btn-quiet w-full !min-h-[50px]" onClick={repair}>Reparar la app</button>
+          </Section>
+
+          <p className="mt-6 text-center text-[13px] text-fg-3">Mini Jefecita · versión {__APP_VERSION__}</p>
         </div>
 
-        <footer className="p-6 border-t border-white/5 flex gap-4">
-          <button 
-            onClick={handleSave}
-            className="flex-1 bg-primary text-black py-4 rounded-2xl font-bold text-base shadow-[0_10px_30px_rgba(0,196,180,0.3)] hover:brightness-110 active:scale-95 transition-all"
-          >
-            Sincronizar Cambios
-          </button>
+        <footer className="border-t border-line px-5 py-3">
+          <button onClick={save} className="btn-primary w-full">Guardar</button>
         </footer>
       </div>
     </div>
