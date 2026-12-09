@@ -20,9 +20,10 @@ export default function CommandPortal({ isOpen, onClose }) {
     setInput('');
     setResponse('Pensando...');
     
-    await generate(text, 
+    await generate(text,
       (chunk) => setResponse(chunk),
-      () => {}
+      (_final, err) => { if (err) setResponse('No pude responder esta vez. Intenta de nuevo.'); },
+      { saveToHistory: false, useHistory: false }
     );
   };
 

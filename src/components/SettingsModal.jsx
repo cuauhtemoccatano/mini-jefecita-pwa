@@ -1,6 +1,13 @@
-import React, { useState } from 'react';
-import { Palette, Brain, X, Check, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Palette, Brain, X, Check, RefreshCw, KeyRound } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
+import { clearAppCaches } from '../js/cache_utils.js';
+import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
+import { syncProfile } from '../js/rag_engine.js';
+
+// Campos que este panel puede editar. Nunca se reescribe chatHistory, streak, etc.
+const EDITABLE = ['name', 'jadeName', 'auraColor', 'auraPreset', 'brain'];
+const pickEditable = (u) => Object.fromEntries(EDITABLE.map((k) => [k, u[k]]));
 
 /**
  * SettingsModal (v4.0.0) - React Edition
@@ -8,21 +15,46 @@ import { useStore } from '../js/store/useStore';
  * Gestiona personalización de aura, identidad y selección de cerebro IA.
  */
 export default function SettingsModal({ isOpen, onClose }) {
-  const { userData, setUserData } = useStore();
-  
-  // Estado local para edición sin commit inmediato
-  const [formData, setFormData] = useState({ ...userData });
+  const { userData, setUserData, reloadAI, aiState } = useStore();
+
+  // Estado local para edición; se recarga cada vez que se abre el panel
+  const [formData, setFormData] = useState(() => pickEditable(userData));
+  const [vaultReady, setVaultReady] = useState(true);
+  const [vaultKey, setVaultKey] = useState('');
+  const [vaultMsg, setVaultMsg] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFormData(pickEditable(useStore.getState().userData));
+    setVaultKey('');
+    setVaultMsg('');
+    hasVaultKey().then(setVaultReady);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleSave = () => {
+    const brainChanged = formData.brain !== userData.brain;
     setUserData(formData);
+    syncProfile();
     onClose();
-    
+
+    // Si cambió la potencia de IA, cargar el modelo correspondiente
+    if (brainChanged && (aiState.isReady || aiState.error)) reloadAI();
+
     // Disparar sincronización visual legacy (si es necesario)
     if (window.syncAtmosphereMatrix) {
         window.syncAtmosphereMatrix();
     }
+  };
+
+  const handleUnlockVault = async () => {
+    if (vaultKey.length < 4) { setVaultMsg('Mínimo 4 caracteres.'); return; }
+    await unlockVault(vaultKey);
+    await syncProfile();
+    setVaultKey('');
+    setVaultReady(true);
+    setVaultMsg('Llave activa en este dispositivo.');
   };
 
   const handleHardReset = async () => {
@@ -38,11 +70,8 @@ export default function SettingsModal({ isOpen, onClose }) {
         }
       }
 
-      // 2. Delete all caches
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map(key => caches.delete(key)));
-      }
+      // 2. Delete app caches (los modelos de IA se conservan)
+      await clearAppCaches();
 
       // 3. Clear session storage (to reset update guard)
       sessionStorage.clear();
@@ -70,7 +99,7 @@ export default function SettingsModal({ isOpen, onClose }) {
         <header className="p-6 border-b border-white/5 flex justify-between items-center">
           <div className="flex flex-col">
             <h2 className="text-xl font-bold text-white tracking-tight">Ajustes de Consciencia</h2>
-            <span className="text-[10px] text-primary/70 font-bold uppercase tracking-[0.2em]">Neural System v{import.meta.env.VITE_APP_VERSION}</span>
+            <span className="text-[10px] text-primary/70 font-bold uppercase tracking-[0.2em]">Neural System v{__APP_VERSION__}</span>
           </div>
           <button 
             onClick={onClose} 
@@ -152,16 +181,37 @@ export default function SettingsModal({ isOpen, onClose }) {
                 onChange={(e) => setFormData({ ...formData, brain: e.target.value })}
                 className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-white appearance-none cursor-pointer focus:outline-none focus:border-primary/50 transition-all hover:bg-white/10"
               >
-                <option value="AUTO" className="bg-neutral-900">⚡️ Auto-Inteligencia</option>
-                <option value="ULTRA" className="bg-neutral-900">🧠 Ultra (Llama-3.2)</option>
-                <option value="PRO" className="bg-neutral-900">💎 Pro (Qwen-2.5)</option>
-                <option value="ESENCIAL" className="bg-neutral-900">🍃 Esencial (SmolLM2)</option>
+                <option value="AUTO" className="bg-neutral-900">Auto (según tu dispositivo)</option>
+                <option value="ULTRA" className="bg-neutral-900">Ultra · Llama 3.2 1B (Mac, iPad)</option>
+                <option value="PRO" className="bg-neutral-900">Pro · Qwen 2.5 0.5B (iPhone)</option>
+                <option value="ESENCIAL" className="bg-neutral-900">Esencial · SmolLM2 (muy ligero, casi solo inglés)</option>
               </select>
               <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-neutral-500">
                 <Palette size={14} />
               </div>
             </div>
           </div>
+
+          {/* Llave Maestra (solo si este dispositivo no la tiene activa) */}
+          {!vaultReady && (
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-sm font-semibold text-neutral-300 uppercase tracking-widest">
+                <KeyRound size={16} className="text-primary" /> Llave Maestra
+              </label>
+              <p className="text-[11px] text-neutral-500 pl-1">Escríbela para activar el cifrado y la memoria en la nube en este dispositivo.</p>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={vaultKey}
+                  onChange={(e) => setVaultKey(e.target.value)}
+                  className="flex-1 bg-white/5 border border-white/10 rounded-2xl px-5 py-3 text-white focus:outline-none focus:border-primary/50"
+                  placeholder="Tu llave..."
+                />
+                <button onClick={handleUnlockVault} className="bg-primary/20 text-primary px-4 rounded-2xl font-bold text-sm">Activar</button>
+              </div>
+            </div>
+          )}
+          {vaultMsg && <p className="text-[11px] text-primary pl-1">{vaultMsg}</p>}
 
           {/* Infrastructure / Maintenance */}
           <div className="pt-4 border-t border-white/5 space-y-4">
@@ -176,7 +226,7 @@ export default function SettingsModal({ isOpen, onClose }) {
               <span className="text-sm font-bold">Forzar Actualización Crítica</span>
             </button>
             <p className="text-[10px] text-neutral-600 text-center px-4 leading-relaxed">
-              Usa esto si la app no refleja cambios recientes. Limpia el caché profundo de Safari.
+              Usa esto si la app no refleja cambios recientes. Limpia el caché de la app; los modelos de IA descargados se conservan.
             </p>
           </div>
         </div>

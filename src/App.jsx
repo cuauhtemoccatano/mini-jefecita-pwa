@@ -18,25 +18,31 @@ import ZenView from './components/ZenView';
 
 import { Sparkles, Bot } from 'lucide-react';
 import { initMagneticSpells, castPulseSpell } from './js/spells_engine';
+import { syncHealth } from './js/rag_engine.js';
 
 /**
  * App (v4.1.0) - Neural React Edition
  * Orquestador maestro del 100% de la interfaz.
  */
 export default function App() {
-  console.log('🚀 MQA: App Mounting...');
-  const { userData, activeView, setView, initAI, aiState } = useStore();
+  // Selectores finos: App no se re-renderiza con cada evento de progreso de la IA
+  const onboarded = useStore((s) => s.userData.onboarded);
+  const activeView = useStore((s) => s.activeView);
+  const initAI = useStore((s) => s.initAI);
+  const isThinking = useStore((s) => s.aiState.isThinking);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPortalOpen, setIsPortalOpen] = useState(false);
 
-  // Spell Initialization (One-time)
+  // Spell Initialization + Atajos de Apple (?steps=..&hrv=..) (One-time)
   useEffect(() => {
     initMagneticSpells();
+    const health = useStore.getState().syncHealthFromParams();
+    if (health) syncHealth(useStore.getState().healthData);
   }, []);
 
   // Neural Activity Observer (Visual & Haptic)
   useEffect(() => {
-    if (aiState.isThinking) {
+    if (isThinking) {
       document.body.classList.add('brain-thinking');
       castPulseSpell();
       // UX Favor: immediate pulse instead of interval
@@ -44,16 +50,16 @@ export default function App() {
     } else {
       document.body.classList.remove('brain-thinking');
     }
-  }, [aiState.isThinking]);
+  }, [isThinking]);
 
   useEffect(() => {
     // Inicializar IA bajo demanda o por estado
-    if (userData.onboarded) {
+    if (onboarded) {
       initAI();
     }
-  }, [userData.onboarded]);
+  }, [onboarded]);
 
-  if (!userData.onboarded) {
+  if (!onboarded) {
     return (
       <div className="onboarding-root">
         <OnboardingCeremony />

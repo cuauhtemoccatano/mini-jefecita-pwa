@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useStore } from '../js/store/useStore';
-import { deriveKeyFromPassword } from '../js/crypto_engine.js';
-import { restoreProfile } from '../js/rag_engine.js';
+import { unlockVault } from '../js/crypto_engine.js';
+import { restoreProfile, syncProfile, isSupabaseConfigured } from '../js/rag_engine.js';
 
 /**
  * OnboardingCeremony (v4.0.0) - React Edition
@@ -45,18 +45,26 @@ export default function OnboardingCeremony() {
 
     try {
       setIsFinishing(true);
-      await deriveKeyFromPassword(vaultKey);
+      // La misma llave produce la misma identidad (device_id) en cualquier dispositivo
+      await unlockVault(vaultKey);
 
       if (isRecovery) {
+        if (!isSupabaseConfigured()) {
+          alert("La recuperación necesita conexión con la nube, que no está configurada.");
+          setIsFinishing(false);
+          return;
+        }
         const restored = await restoreProfile();
         if (!restored) {
-          alert("No pudimos recuperar tu memoria.");
+          alert("No encontramos memoria asociada a esa llave.");
           setIsFinishing(false);
           return;
         }
         setUserData({ ...restored, onboarded: true });
       } else {
         setUserData({ onboarded: true });
+        // Registrar el perfil en la nube para poder recuperarlo después
+        syncProfile();
       }
       
       // La recarga de la app ocurrirá por el cambio de estado en App.jsx

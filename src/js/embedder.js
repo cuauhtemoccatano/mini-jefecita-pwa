@@ -28,7 +28,7 @@ export async function initEmbedder() {
         env.useBrowserCache = true;
 
         _pipeline = await pipeline('feature-extraction', MODEL, {
-            quantized: true   // versión INT8 — más rápida y pequeña
+            dtype: 'q8'   // versión INT8 — más rápida y pequeña
         });
 
         console.log('🧬 Embedder listo:', MODEL);

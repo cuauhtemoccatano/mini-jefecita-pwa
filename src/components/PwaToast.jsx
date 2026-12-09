@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { Sparkles } from 'lucide-react';
 
 /**
  * PwaToast (v4.0.0) - React Edition
@@ -33,11 +34,26 @@ export default function PwaToast() {
   });
 
   const [changelog, setChangelog] = useState(null);
+  const [justUpdated, setJustUpdated] = useState(false);
+
+  // Con registerType 'autoUpdate' el SW nuevo se activa y recarga solo, así que
+  // "needRefresh" casi nunca llega. Las novedades se muestran una vez, después
+  // de recargar con una versión distinta a la última vista.
+  useEffect(() => {
+    const current = __APP_VERSION__;
+    const seen = localStorage.getItem('mqa_changelog_seen');
+    localStorage.setItem('mqa_changelog_seen', current);
+    if (!seen || seen === current) return;
+
+    fetch('/changelog.json', { cache: 'no-store' })
+      .then(res => res.json())
+      .then(data => { setChangelog({ ...data, version: current }); setJustUpdated(true); })
+      .catch(err => console.warn('⚠️ MQA: No se pudo cargar el historial de cambios.', err));
+  }, []);
 
   useEffect(() => {
-    if (needRefresh) {
-      // Intentar cargar las notas de la versión
-      fetch('/changelog.json')
+    if (needRefresh && !changelog) {
+      fetch('/changelog.json', { cache: 'no-store' })
         .then(res => res.json())
         .then(data => setChangelog(data))
         .catch(err => console.warn('⚠️ MQA: No se pudo cargar el historial de cambios.', err));
@@ -48,28 +64,30 @@ export default function PwaToast() {
   const close = () => {
     setOfflineReady(false);
     setNeedRefresh(false);
+    setJustUpdated(false);
   };
 
   // Ocultar automáticamente si es solo aviso de offline tras 5s
   useEffect(() => {
-    if (offlineReady && !needRefresh) {
+    if (offlineReady && !needRefresh && !justUpdated) {
       const timer = setTimeout(() => setOfflineReady(false), 5000);
       return () => clearTimeout(timer);
     }
-  }, [offlineReady, needRefresh]);
+  }, [offlineReady, needRefresh, justUpdated]);
 
-  if (!offlineReady && !needRefresh) return null;
+  if (!offlineReady && !needRefresh && !justUpdated) return null;
+  const showNotes = (needRefresh || justUpdated) && changelog;
 
   return (
     <div className="fixed right-4 left-4 md:right-6 md:left-auto bottom-24 md:bottom-24 z-[6000] md:w-[400px] animate-in fade-in slide-in-from-bottom-10 duration-500">
       <div className="bg-neutral-900/85 backdrop-blur-[30px] border border-white/15 rounded-[28px] p-6 shadow-[0_30px_60px_rgba(0,0,0,0.5),0_0_20px_var(--aura-glow)] overflow-hidden">
         <div className="flex items-center gap-4">
-          <div className="text-2xl animate-[spin_3s_linear_infinite]">✨</div>
+          <Sparkles className="text-primary animate-[spin_3s_linear_infinite]" size={22} />
           <div className="flex-1 flex flex-col">
             <span className="text-[15px] font-bold text-white">
-              {needRefresh ? 'Actualización disponible' : 'Lista para uso offline'}
+              {needRefresh ? 'Actualización disponible' : justUpdated ? 'App actualizada' : 'Lista para uso offline'}
             </span>
-            {changelog && needRefresh && (
+            {showNotes && (
               <span className="text-xs text-primary font-semibold opacity-80">
                 v{changelog.version}
               </span>
@@ -83,7 +101,7 @@ export default function PwaToast() {
           </button>
         </div>
 
-        {needRefresh && changelog && (
+        {showNotes && (
           <div className="mt-5 pt-4 border-t border-white/10 animate-in fade-in slide-in-from-top-2">
             <p className="text-[11px] uppercase tracking-widest text-neutral-400 mb-3 font-bold">Novedades</p>
             <ul className="flex flex-col gap-2">

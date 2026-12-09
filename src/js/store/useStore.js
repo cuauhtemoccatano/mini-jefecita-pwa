@@ -1,30 +1,40 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { detectDeviceType, pickProfile, probeWebGPU } from '../device_profile.js';
+
+const MAX_CHAT_HISTORY = 60; // mensajes guardados en el dispositivo
+
+const DEFAULT_USER = {
+  name: "Viajero",
+  jadeName: "Jade",
+  auraColor: "#00C4B4",
+  auraPreset: "jade",
+  brain: "AUTO",
+  streak: 0,
+  remindersCount: 0,
+  chatHistory: [],
+  onboarded: false,
+};
+
+const DEFAULT_HEALTH = {
+  steps: 0,
+  energy: 0,
+  hrv: 50,
+  heartRate: 70,
+  sleep: 8,
+  cycleDay: null,
+};
+
+const LEGACY_KEYS = ['user_settings', 'health_data'];
+const AI_LOADING_KEY = 'mqa_ai_loading'; // modelo cuya carga está en curso
 
 export const useStore = create(
   persist(
     (set, get) => ({
-      userData: {
-        name: "Viajero",
-        jadeName: "Jade",
-        auraColor: "#00C4B4",
-        auraPreset: "jade",
-        brain: "AUTO",
-        streak: 0,
-        remindersCount: 0,
-        chatHistory: [],
-        onboarded: false,
-      },
-      healthData: {
-        steps: 0,
-        energy: 0,
-        hrv: 50,
-        heartRate: 70,
-        sleep: 8,
-        cycleDay: null,
-      },
+      userData: { ...DEFAULT_USER },
+      healthData: { ...DEFAULT_HEALTH },
       activeView: 'inicio',
-      
+
       // Estado volátil (No persistido)
       aiState: {
         isReady: false,
@@ -33,44 +43,61 @@ export const useStore = create(
         progress: 0,
         status: 'Inactiva',
         error: null,
+        model: null, // { modelId, modelLabel, device, dtype, level, deviceType }
       },
       worker: null,
+      _aiInitializing: false,
 
       // Acciones de Usuario/Salud
-      setUserData: (data) => set((state) => ({ 
-        userData: { ...state.userData, ...data } 
+      setUserData: (data) => set((state) => ({
+        userData: { ...state.userData, ...data }
       })),
 
       setView: (view) => set({ activeView: view }),
 
-      setHealthData: (data) => {
-        set((state) => {
-          const newData = { ...state.healthData, ...data };
-          // analyzeHealthTrends simple logic could go here or in a component
-          return { healthData: newData };
-        });
-      },
+      setHealthData: (data) => set((state) => ({
+        healthData: { ...state.healthData, ...data }
+      })),
 
+      /**
+       * Atajos de Apple abren la app con ?steps=..&hrv=..&heartRate=..&energy=..&sleep=..&cycleDay=..
+       * Devuelve los datos aplicados (o null) y limpia la URL.
+       */
       syncHealthFromParams: () => {
         const params = new URLSearchParams(window.location.search);
-        const steps = params.get('steps');
-        const sleep = params.get('sleep');
-        const cycleDay = params.get('cycleDay');
+        const intFields = ['steps', 'hrv', 'heartRate', 'energy', 'cycleDay'];
+        const update = {};
 
-        if (steps || hrv || heartRate || energy || sleep || cycleDay) {
-          const update = {};
-          if (steps) update.steps = parseInt(steps);
-          if (hrv) update.hrv = parseInt(hrv);
-          if (heartRate) update.heartRate = parseInt(heartRate);
-          if (energy) update.energy = parseInt(energy);
-          if (sleep) update.sleep = parseFloat(sleep);
-          if (cycleDay) update.cycleDay = parseInt(cycleDay);
-          
-          useStore.getState().setHealthData(update);
-          console.log('✨ MQA: Biometría sincronizada vía Atajo Apple.');
+        for (const key of intFields) {
+          const v = parseInt(params.get(key), 10);
+          if (Number.isFinite(v)) update[key] = v;
         }
+        const sleep = parseFloat(params.get('sleep'));
+        if (Number.isFinite(sleep)) update.sleep = sleep;
+
+        if (!Object.keys(update).length) return null;
+
+        get().setHealthData(update);
+        // Quitar los parámetros para que una recarga no vuelva a aplicarlos
+        const clean = new URL(window.location.href);
+        [...intFields, 'sleep'].forEach((k) => clean.searchParams.delete(k));
+        window.history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
+        console.log('✨ MQA: Biometría sincronizada vía Atajo Apple.');
+        return update;
       },
-      
+
+      // Historial de chat (persistido, con tope)
+      appendChat: (...messages) => set((state) => ({
+        userData: {
+          ...state.userData,
+          chatHistory: [...(state.userData.chatHistory || []), ...messages].slice(-MAX_CHAT_HISTORY),
+        }
+      })),
+
+      clearChatHistory: () => set((state) => ({
+        userData: { ...state.userData, chatHistory: [] }
+      })),
+
       // Acciones Neurales (Centralizadas)
       setAIState: (data) => set((state) => ({
         aiState: { ...state.aiState, ...data }
@@ -80,128 +107,121 @@ export const useStore = create(
 
       initAI: async () => {
         const state = get();
-        if (state.aiState.isReady || state.worker) return;
+        // Guardia síncrona: evita crear dos workers si initAI se llama dos veces seguidas
+        if (state.aiState.isReady || state.worker || state._aiInitializing) return;
+        set({ _aiInitializing: true });
 
         state.setAIState({ status: 'Escaneando hardware...', error: null });
 
         try {
-          // 1. Detección Inteligente de Hardware
-          let level = state.userData.brain;
-          const ua = navigator.userAgent;
-          const isMobile = /iPhone|iPad|iPod/i.test(ua);
-          const isMac = /Macintosh/i.test(ua) && !isMobile;
+          const deviceType = detectDeviceType(navigator.userAgent, navigator.maxTouchPoints || 0);
+          const gpu = await probeWebGPU();
+          const profile = pickProfile({ deviceType, level: state.userData.brain, ...gpu });
 
-          if (level === 'AUTO' || !level) {
-            if (isMac) level = 'ULTRA'; // Mac M1/M2/M3
-            else if (isMobile && ua.includes('iPad')) level = 'PRO'; // iPad
-            else level = 'ESENCIAL'; // iPhone (Económico en batería)
+          // Protección contra cierres de Safari por memoria: si la carga anterior de un
+          // modelo nunca terminó (la pestaña murió), se salta ese candidato esta vez.
+          const crashed = localStorage.getItem(AI_LOADING_KEY);
+          let candidates = profile.candidates;
+          if (crashed && candidates.length > 1 && candidates[0].modelId === crashed) {
+            console.warn(`⚠️ MQA: ${crashed} no terminó de cargar la última vez; uso un modelo más ligero.`);
+            candidates = candidates.slice(1);
           }
-
-          const modelMappings = {
-            'ULTRA':    'onnx-community/Llama-3.2-1B-Instruct',
-            'PRO':      'onnx-community/Qwen2.5-0.5B-Instruct',
-            'AVANZADO':  'onnx-community/Qwen2.5-0.5B-Instruct',
-            'ESENCIAL':  'onnx-community/SmolLM2-135M-Instruct-ONNX-MHA'
-          };
-          const modelName = modelMappings[level] || modelMappings['PRO'];
-
-          // 2. Verificación de WebGPU (Hardware Acceleration)
-          let device = 'wasm';
-          try {
-            if (typeof navigator !== 'undefined' && navigator.gpu) {
-              const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-              if (adapter) device = 'webgpu';
-            }
-          } catch (e) {}
+          const labelOf = (id) => candidates.find((c) => c.modelId === id)?.modelLabel || id;
+          let current = candidates[0];
 
           const workerInstance = new Worker(new URL('../../ai_worker.js', import.meta.url), { type: 'module' });
-          
+
           workerInstance.onmessage = (e) => {
             const { type, data } = e.data;
+            if (type === 'loading') {
+              current = { ...current, ...data, modelLabel: labelOf(data.modelId) };
+              localStorage.setItem(AI_LOADING_KEY, data.modelId);
+              get().setAIState({ model: current, progress: 0, status: `Preparando ${current.modelLabel}...` });
+            }
             if (type === 'progress') {
-              get().setAIState({ status: `Sincronizando ${level}...`, progress: data.progress || 0 });
+              const size = data.totalMB ? ` · ${data.loadedMB}/${data.totalMB} MB` : '';
+              get().setAIState({ status: `Descargando ${current.modelLabel}${size}`, progress: data.progress || 0 });
             }
             if (type === 'ready') {
-              get().setAIState({ isReady: true, status: 'Conexión Establecida', progress: 100 });
-              console.log(`✨ MQA: Neural Bonded [${level}] via ${device.toUpperCase()} on ${isMac ? 'Mac' : 'iOS'}`);
+              localStorage.removeItem(AI_LOADING_KEY);
+              const model = data.device ? { ...current, ...data } : get().aiState.model;
+              get().setAIState({ isReady: true, status: 'Conexión Establecida', progress: 100, model });
+              console.log(`✨ MQA: ${model.modelLabel} listo vía ${model.device} (${model.dtype}) en ${deviceType}`);
             }
-            if (type === 'error') {
-              get().setAIState({ error: data, status: 'Error de Vínculo', isReady: false });
+            if (type === 'error' && data?.context === 'init') {
+              localStorage.removeItem(AI_LOADING_KEY);
+              get().setAIState({ error: data.message, status: 'Error de Vínculo', isReady: false });
+              workerInstance.terminate();
+              set({ worker: null });
             }
           };
+          workerInstance.onerror = (e) => {
+            get().setAIState({ error: e.message || 'Worker falló', status: 'Fallo Crítico', isReady: false });
+          };
 
-          workerInstance.postMessage({ type: 'init', data: { modelName, device } });
+          get().setAIState({ model: current, status: `Preparando ${current.modelLabel}...` });
+          workerInstance.postMessage({
+            type: 'init',
+            data: { candidates: candidates.map(({ modelId, device, dtype }) => ({ modelId, device, dtype })) }
+          });
           set({ worker: workerInstance });
         } catch (err) {
           get().setAIState({ error: err.message, status: 'Fallo Crítico' });
+        } finally {
+          set({ _aiInitializing: false });
         }
       },
-      
-      clearChatHistory: () => set((state) => ({
-        userData: { ...state.userData, chatHistory: [] }
-      })),
+
+      // Cambiar de modelo (p. ej. desde Ajustes): termina el worker y vuelve a cargar
+      reloadAI: () => {
+        get().worker?.terminate();
+        set({
+          worker: null,
+          _aiInitializing: false,
+          aiState: { isReady: false, isThinking: false, isGenerating: false, progress: 0, status: 'Inactiva', error: null, model: null },
+        });
+        return get().initAI();
+      },
 
       resetState: () => set({
-        userData: {
-          name: "Viajero",
-          jadeName: "Jade",
-          auraColor: "#00C4B4",
-          auraPreset: "jade",
-          brain: "AUTO",
-          streak: 0,
-          remindersCount: 0,
-          chatHistory: [],
-          onboarded: false,
-        },
-        healthData: {
-          steps: 0,
-          energy: 0,
-          hrv: 50,
-        }
+        userData: { ...DEFAULT_USER },
+        healthData: { ...DEFAULT_HEALTH },
       })
     }),
     {
       name: 'mini-jefecita-storage',
       storage: createJSONStorage(() => localStorage),
       // Solo persistimos datos de usuario y salud
-      partialize: (state) => ({ 
-        userData: state.userData, 
-        healthData: state.healthData 
+      partialize: (state) => ({
+        userData: state.userData,
+        healthData: state.healthData
       }),
-      onRehydrateStorage: (state) => {
+      onRehydrateStorage: () => {
         return (rehydratedState, error) => {
           if (error) {
             console.error('❌ Error rehidratando el nucleo:', error);
-          } else if (rehydratedState && !rehydratedState.userData.onboarded) {
-            // Intentar migrar datos desde keys antiguas de Vanilla JS
-            try {
+            return;
+          }
+          // Migración única desde las keys de la versión Vanilla JS; luego se borran
+          try {
+            if (rehydratedState && !rehydratedState.userData.onboarded) {
               const legacyUser = localStorage.getItem('user_settings');
               const legacyHealth = localStorage.getItem('health_data');
-              
               if (legacyUser) {
-                const parsedUser = JSON.parse(legacyUser);
-                rehydratedState.setUserData(parsedUser);
+                rehydratedState.setUserData(JSON.parse(legacyUser));
                 console.log('✨ MQA: Perfil legacy detectado y migrado.');
               }
-              
               if (legacyHealth) {
-                const parsedHealth = JSON.parse(legacyHealth);
-                rehydratedState.setHealthData(parsedHealth);
-                console.log('✨ MQA: Biometría legacy detectada y sincronizada.');
+                rehydratedState.setHealthData(JSON.parse(legacyHealth));
               }
-            } catch (err) {
-              console.warn('⚠️ Fallo en puente de migración legacy:', err);
             }
+          } catch (err) {
+            console.warn('⚠️ Fallo en puente de migración legacy:', err);
+          } finally {
+            LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
           }
         };
       },
     }
   )
 );
-
-// Bóveda de Sincronización Legacy (Bridge)
-// Mantiene las keys antiguas actualizadas para que el código Vanilla siga funcionando
-useStore.subscribe((state) => {
-  localStorage.setItem('user_settings', JSON.stringify(state.userData));
-  localStorage.setItem('health_data', JSON.stringify(state.healthData));
-});

@@ -1,4 +1,7 @@
+import React, { useState, useEffect } from 'react';
+import { Lock, BookOpen, Save } from 'lucide-react';
 import { useAuth } from '../js/hooks/useAuth';
+import { saveMemory } from '../js/rag_engine.js';
 
 /**
  * JournalView (v4.1.0) - Neural React Edition
@@ -51,7 +54,7 @@ export default function JournalView() {
           <p className="text-xs text-neutral-400 font-medium px-8">Usa FaceID o TouchID para acceder a tus pensamientos.</p>
         </div>
         <button 
-          onClick={handleAuth}
+          onClick={authenticate}
           disabled={isAuthenticating}
           className="bg-primary text-black px-10 py-4 rounded-2xl font-bold shadow-lg hover:brightness-110 transition-all active:scale-95 disabled:opacity-50"
         >

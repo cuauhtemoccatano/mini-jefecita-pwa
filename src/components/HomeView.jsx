@@ -1,28 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Activity, Clock, Zap } from 'lucide-react';
+import { Sparkles, Activity, Clock, Zap, Leaf } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { useAI } from '../js/hooks/useAI';
+import { useHealth } from '../js/hooks/useHealth';
 
 /**
  * HomeView (v4.1.0) - Neural React Edition
  * Dashboard principal con percepciones cognitivas en tiempo real.
  */
 export default function HomeView() {
-  const { userData, healthData } = useStore();
+  const { userData, healthData, setView } = useStore();
+  const { trend } = useHealth();
   const { isReady, generate } = useAI();
   const [insight, setInsight] = useState('');
 
-  // Generación de Insight Cognitivo basado en Biometría
+  // Insight cognitivo basado en biometría: una sola vez por sesión
   useEffect(() => {
-    if (isReady && !insight) {
-      const prompt = `Actúa como Jade. Genera una única frase corta (máx 12 palabras) de aliento o consejo poético basada en estos datos: HRV ${healthData.hrv}ms (bajo < 45), Pasos ${healthData.steps}, Nombre Usuario: ${userData.name}. Sé mística y breve.`;
-      
-      generate(prompt, 
-        (chunk) => setInsight(chunk),
-        () => {}
-      );
-    }
-  }, [isReady, healthData]);
+    if (!isReady || insight) return;
+    const prompt = `Escribe una sola frase corta (máximo 12 palabras), poética y alentadora, para ${userData.name}. Datos de hoy: HRV ${healthData.hrv} ms (bajo si < 45), ${healthData.steps} pasos.`;
+    generate(prompt,
+      (chunk) => setInsight(chunk),
+      () => {},
+      { saveToHistory: false, useHistory: false, useMemory: false }
+    );
+  }, [isReady]);
 
   const cards = [
     { 
@@ -69,6 +70,23 @@ export default function HomeView() {
           </p>
         </div>
       </div>
+
+      {/* Sugerencia vital (HRV bajo o día muy activo) */}
+      {trend && (
+        <button
+          onClick={() => setView(trend.view)}
+          className="w-full text-left bg-primary/10 border border-primary/20 rounded-[28px] p-6 flex items-center gap-4 active:scale-[0.98] transition-all"
+        >
+          <div className="w-11 h-11 rounded-2xl bg-primary/20 flex items-center justify-center shrink-0">
+            <Leaf className="text-primary" size={20} />
+          </div>
+          <div className="flex-1">
+            <p className="text-sm font-bold text-white">{trend.title}</p>
+            <p className="text-xs text-neutral-300 leading-snug">{trend.desc}</p>
+          </div>
+          <span className="text-xs font-bold text-primary">{trend.actionLabel}</span>
+        </button>
+      )}
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 gap-4">

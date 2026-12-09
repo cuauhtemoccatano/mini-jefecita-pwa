@@ -5,32 +5,31 @@ import './assets/css/main.css';
 import './assets/css/awakening.css';
 
 import App from './App';
+import { clearAppCaches } from './js/cache_utils.js';
 
-// --- AutoUpdateGuard (SmartScales Mode) ---
+// --- AutoUpdateGuard ---
+// Red de seguridad para Safari/PWA: si el servidor publica otra versión, limpia
+// los cachés de la app (NO los modelos de IA), pide al SW que se actualice y recarga una vez.
 const autoUpdateGuard = async () => {
     try {
-        const response = await fetch('/version.json?t=' + Date.now());
-        if (!response.ok) return;
+        const response = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!response.ok) return false;
         const serverData = await response.json();
         const localVersion = localStorage.getItem('mqa_v_sync');
-        
+        localStorage.setItem('mqa_v_sync', serverData.version);
+
         if (localVersion && localVersion !== serverData.version) {
-            console.log('🔄 MQA: Nueva versión detectada. Limpiando caché...');
+            console.log(`🔄 MQA: ${localVersion} → ${serverData.version}. Actualizando...`);
             if ('serviceWorker' in navigator) {
-                const regs = await navigator.serviceWorker.getRegistrations();
-                for (let r of regs) await r.unregister();
+                const reg = await navigator.serviceWorker.getRegistration();
+                await reg?.update().catch(() => {});
             }
-            if ('caches' in window) {
-                const keys = await caches.keys();
-                for (let k of keys) await caches.delete(k);
-            }
-            localStorage.setItem('mqa_v_sync', serverData.version);
+            await clearAppCaches({ keepPrecache: true });
             window.location.reload();
             return true;
         }
-        localStorage.setItem('mqa_v_sync', serverData.version);
     } catch (e) {
-        console.warn('⚠️ MQA: Fallo en AutoUpdateGuard:', e);
+        // Sin red, en desarrollo o sin version.json: seguimos con normalidad
     }
     return false;
 };

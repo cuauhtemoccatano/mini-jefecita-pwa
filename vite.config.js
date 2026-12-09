@@ -9,41 +9,44 @@ import { resolve } from 'path';
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
 
 // ── Auto-Version Plugin ────────────────────────────────────────────────────
-// En cada build, sincroniza la versión de package.json hacia:
-//   · public/version.json  → AutoUpdateGuard (fuerza reload en todos los dispositivos)
-//   · public/changelog.json → versión en el changelog de la app
-// Nunca toques version.json ni changelog.version manualmente.
-const autoVersionPlugin = () => ({
-  name: 'auto-version',
-  buildStart() {
-    const buildId = Math.random().toString(36).slice(2, 8);
+// Solo en `vite build`: escribe en dist/ (nunca en public/, así git no se ensucia)
+//   · dist/version.json   → AutoUpdateGuard (main.jsx) detecta versiones nuevas
+//   · dist/changelog.json → notas de public/changelog.json + versión actual
+// Para publicar una versión nueva solo cambia "version" en package.json
+// y las notas en public/changelog.json.
+const autoVersionPlugin = () => {
+  let outDir = 'dist';
+  return {
+    name: 'auto-version',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      const buildId = Math.random().toString(36).slice(2, 8);
+      writeFileSync(
+        resolve(outDir, 'version.json'),
+        JSON.stringify({ version: pkg.version, timestamp: Date.now(), buildId }, null, 2)
+      );
 
-    // 1. version.json — leído por AutoUpdateGuard en main.jsx
-    writeFileSync(
-      resolve('./public/version.json'),
-      JSON.stringify({
-        version: pkg.version,
-        timestamp: Date.now(),
-        buildId,
-      }, null, 2)
-    );
+      let notes = [];
+      try {
+        notes = JSON.parse(readFileSync('./public/changelog.json', 'utf-8')).notes || [];
+      } catch {
+        // Sin changelog.json no es bloqueante
+      }
+      writeFileSync(
+        resolve(outDir, 'changelog.json'),
+        JSON.stringify({ version: pkg.version, notes }, null, 2)
+      );
 
-    // 2. changelog.json — solo actualiza el campo version, preserva las notes
-    try {
-      const changelog = JSON.parse(readFileSync('./public/changelog.json', 'utf-8'));
-      changelog.version = pkg.version;
-      writeFileSync(resolve('./public/changelog.json'), JSON.stringify(changelog, null, 2));
-    } catch (e) {
-      // Si no existe changelog.json, no es bloqueante
+      console.log(`[auto-version] ✓ ${pkg.version} (build: ${buildId})`);
     }
-
-    console.log(`[auto-version] ✓ ${pkg.version} (build: ${buildId})`);
-  }
-});
+  };
+};
 
 export default defineConfig({
-  // ── Versión disponible en React como import.meta.env.VITE_APP_VERSION ───
-  // Úsala en cualquier componente: import.meta.env.VITE_APP_VERSION
+  // ── Versión disponible en cualquier componente como __APP_VERSION__ ───────
   // Nunca hardcodear números de versión en archivos .jsx / .js
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),

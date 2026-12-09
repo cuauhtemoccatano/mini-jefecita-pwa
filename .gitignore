@@ -9,3 +9,4 @@ js/config.js
 .node/
 .code-review-graph/
 memory/git_guide.md
+public/version.json

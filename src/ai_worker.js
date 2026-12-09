@@ -2,65 +2,118 @@ import { pipeline, env, TextStreamer } from '@huggingface/transformers';
 
 /**
  * Mini Jefecita - Neural Web Worker (ai_worker.js)
- * High-fidelity background intelligence.
+ *
+ * Mensajes de entrada:
+ *   { type: 'init', data: { candidates: [{ modelId, device, dtype }, ...] } }
+ *   { type: 'generate', data: { messages, settings } }   messages = [{ role, content }]
+ *
+ * Mensajes de salida:
+ *   loading { modelId, device, dtype } · progress { progress (0-100), loadedMB, totalMB }
+ *   ready { modelId, device, dtype }
+ *   chunk (texto acumulado) · complete (texto final) · error { message, context }
  */
 let generator = null;
+let busy = false;
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
+// Progreso total agregado de todos los archivos del modelo
+const files = new Map();
+let lastProgress = -1;
+function reportProgress(p) {
+  if (p.status === 'progress' && p.file) {
+    files.set(p.file, { loaded: p.loaded || 0, total: p.total || 0 });
+  } else if (p.status === 'done' && p.file && files.has(p.file)) {
+    const f = files.get(p.file);
+    files.set(p.file, { loaded: f.total, total: f.total });
+  } else {
+    return;
+  }
+  let loaded = 0, total = 0;
+  for (const f of files.values()) { loaded += f.loaded; total += f.total; }
+  const progress = total ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
+  // Un mensaje por punto porcentual: evita miles de re-renders durante la descarga
+  if (progress === lastProgress) return;
+  lastProgress = progress;
+  self.postMessage({ type: 'progress', data: { progress, loadedMB: Math.round(loaded / 1e6), totalMB: Math.round(total / 1e6) } });
+}
+
+async function load(modelId, device, dtype) {
+  files.clear();
+  lastProgress = -1;
+  return pipeline('text-generation', modelId, { device, dtype, progress_callback: reportProgress });
+}
+
 self.onmessage = async (e) => {
-    const { type, data } = e.data;
+  const { type, data } = e.data;
 
-    try {
-        if (type === 'init') {
-            const { modelName, device } = data;
-            
-            let hasGPU = false;
-            try { hasGPU = !!self.navigator?.gpu; } catch(_) {}
-            console.log(`🧠 Worker: Iniciando [${modelName}] en [${device}]. GPU: ${hasGPU}`);
+  try {
+    if (type === 'init') {
+      if (generator) {
+        self.postMessage({ type: 'ready', data: { reused: true } });
+        return;
+      }
+      // Candidatos en orden de preferencia; por cada uno, si WebGPU falla se reintenta en WASM
+      const attempts = [];
+      for (const c of data.candidates || [data]) {
+        attempts.push(c);
+        if (c.device === 'webgpu') attempts.push({ ...c, device: 'wasm', dtype: 'q4' });
+      }
 
-            generator = await pipeline('text-generation', modelName, {
-                device,
-                progress_callback: (progress) => {
-                    self.postMessage({ type: 'progress', data: progress });
-                }
-            });
-
-            self.postMessage({ type: 'ready', data: { modelName, device, hasGPU } });
+      let lastErr;
+      for (const { modelId, device, dtype } of attempts) {
+        try {
+          console.log(`🧠 Worker: cargando ${modelId} [${device}/${dtype}]`);
+          self.postMessage({ type: 'loading', data: { modelId, device, dtype } });
+          generator = await load(modelId, device, dtype);
+          self.postMessage({ type: 'ready', data: { modelId, device, dtype } });
+          return;
+        } catch (err) {
+          lastErr = err;
+          console.warn(`🧠 Worker: falló ${modelId} [${device}/${dtype}]:`, err.message);
         }
-
-        if (type === 'generate') {
-            if (!generator) throw new Error('Cerebro no inicializado.');
-
-            const { fullPrompt, settings } = data;
-            
-            let accumulated = '';
-            const streamer = new TextStreamer(generator.tokenizer, {
-                skip_prompt: true,
-                callback_function: (chunk) => {
-                    const cleaned = chunk
-                        .replace('<|im_end|>', '')
-                        .replace('<|eot_id|>', '')
-                        .replace('<|end_of_text|>', '');
-                    accumulated += cleaned;
-                    self.postMessage({ type: 'chunk', data: accumulated });
-                }
-            });
-
-            await generator(fullPrompt, { 
-                ...settings,
-                streamer,
-                stop: ['<|im_end|>', '<|eot_id|>', '<|end_of_text|>', 'user\n', 'assistant\n']
-            });
-
-            self.postMessage({ type: 'complete', data: accumulated });
-        }
-    } catch (err) {
-        console.error('💥 Fatal Worker Error:', err);
-        self.postMessage({ 
-            type: 'error', 
-            data: { message: err.message, name: err.name, stack: err.stack, context: type }
-        });
+      }
+      throw lastErr || new Error('Sin modelos disponibles');
     }
+
+    if (type === 'generate') {
+      if (!generator) throw new Error('Cerebro no inicializado.');
+      if (busy) throw new Error('BUSY');
+      busy = true;
+
+      const { messages, settings = {} } = data;
+      let accumulated = '';
+
+      const streamer = new TextStreamer(generator.tokenizer, {
+        skip_prompt: true,
+        skip_special_tokens: true,
+        callback_function: (text) => {
+          accumulated += text;
+          self.postMessage({ type: 'chunk', data: accumulated });
+        },
+      });
+
+      try {
+        // Con un arreglo de mensajes, Transformers.js aplica la plantilla de chat
+        // propia de cada modelo (Llama, Qwen o SmolLM): no se arma el prompt a mano.
+        await generator(messages, {
+          max_new_tokens: 256,
+          do_sample: true,
+          temperature: 0.7,
+          top_p: 0.9,
+          repetition_penalty: 1.1,
+          ...settings,
+          streamer,
+        });
+      } finally {
+        busy = false;
+      }
+
+      self.postMessage({ type: 'complete', data: accumulated.trim() });
+    }
+  } catch (err) {
+    console.error('💥 Worker Error:', err);
+    self.postMessage({ type: 'error', data: { message: err.message, context: type } });
+  }
 };

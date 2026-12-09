@@ -11,41 +11,37 @@ import { useAI } from '../js/hooks/useAI';
  */
 export default function ChatView() {
   const { userData, clearChatHistory } = useStore();
-  const { isReady, isGenerating, status, initAI, generate } = useAI();
+  const { isReady, isGenerating, status, progress, error, model, initAI, generate } = useAI();
   const [input, setInput] = useState('');
   const [streamingMessage, setStreamingMessage] = useState('');
+  const [sendError, setSendError] = useState(null);
   const messagesEndRef = useRef(null);
 
   // Auto-scroll al final de la conversación
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [userData.chatHistory, streamingMessage]);
 
   // Inicializar IA si no está lista al entrar a la vista
   useEffect(() => {
-    if (!isReady && !isGenerating) {
-        initAI();
-    }
+    if (!isReady) initAI();
   }, [isReady, initAI]);
 
   const handleSend = async () => {
     if (!input.trim() || isGenerating || !isReady) return;
-    
-    const text = input;
+
+    const text = input.trim();
     setInput('');
+    setSendError(null);
     setStreamingMessage('...');
-    
-    await generate(text, 
-      (chunk) => {
-        setStreamingMessage(chunk);
-      },
-      () => {
+
+    await generate(text,
+      (chunk) => setStreamingMessage(chunk),
+      (_final, err) => {
         setStreamingMessage('');
-      }
+        if (err) setSendError('No pude responder esta vez. Intenta de nuevo.');
+      },
+      { saveToHistory: true }
     );
   };
 
@@ -64,7 +60,7 @@ export default function ChatView() {
             {userData.jadeName} <Bot size={20} className="text-primary" />
           </h1>
           <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em]">
-            {isGenerating ? "Procesando Conciencia..." : isReady ? "Enlace Establecido" : status || "Sincronizando..."}
+            {isGenerating ? "Procesando Conciencia..." : isReady ? `Enlace Establecido${model ? ` · ${model.modelLabel}` : ''}` : error ? "Error de Vínculo" : status || "Sincronizando..."}
           </p>
         </div>
         <button 
@@ -97,6 +93,26 @@ export default function ChatView() {
           </div>
         ))}
         
+        {!isReady && !error && (
+            <div className="self-center w-full max-w-[280px] flex flex-col gap-2 text-center">
+              <p className="text-xs text-neutral-400">{status}</p>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div className="h-full bg-primary transition-all duration-300" style={{ width: `${progress || 0}%` }} />
+              </div>
+              <p className="text-[10px] text-neutral-500">La primera vez se descarga el modelo; después queda guardado en el dispositivo.</p>
+            </div>
+        )}
+
+        {error && (
+            <div className="self-center max-w-[300px] text-center text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-2xl p-4">
+              No pude cargar el modelo: {error}
+            </div>
+        )}
+
+        {sendError && (
+            <div className="self-start text-xs text-red-300">{sendError}</div>
+        )}
+
         {streamingMessage && (
           <div className="max-w-[85%] self-start bg-white/10 text-white/90 mr-auto rounded-[24px] rounded-tl-none p-4 border border-white/5 shadow-glow animate-pulse">
             {streamingMessage}

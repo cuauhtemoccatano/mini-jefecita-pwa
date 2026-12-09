@@ -14,8 +14,11 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// ── 3. ACTIVATE: reclamar todos los clientes abiertos ─────────────────────
-// Fuerza que todos los tabs/ventanas usen el nuevo SW inmediatamente.
+// ── 3. ACTIVATE: reclamar clientes y borrar SOLO cachés obsoletos ──────────
+// No se toca el precache de Workbox (lo administra cleanupOutdatedCaches),
+// ni los modelos de IA (transformers-cache / neural-weights), ni las fuentes.
+const LEGACY_RUNTIME_CACHES = ['root-page', 'static-resources'];
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     Promise.all([
@@ -23,7 +26,7 @@ self.addEventListener('activate', (event) => {
       caches.keys().then((cacheNames) =>
         Promise.all(
           cacheNames
-            .filter((name) => !name.includes('neural-weights') && !name.includes('google-fonts'))
+            .filter((name) => LEGACY_RUNTIME_CACHES.includes(name))
             .map((name) => caches.delete(name))
         )
       ),

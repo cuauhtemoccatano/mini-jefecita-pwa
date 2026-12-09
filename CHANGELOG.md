@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0] - 2026-12-08
+### Fixed
+- **Diario:** faltaban imports (`useState`, `useEffect`, `saveMemory`, íconos) y `handleAuth`; abrirlo dejaba la app en negro.
+- **Chat:** las preguntas y respuestas ahora se guardan en `chatHistory` (tope de 60 mensajes; el modelo ve los últimos 10).
+- **Arranque sin Supabase:** el cliente solo se crea si hay variables de entorno.
+- **Llave Maestra:** la llave y el `device_id` se derivan de la contraseña (PBKDF2), así la recuperación funciona en otro dispositivo; la llave se guarda como `CryptoKey` no extraíble en IndexedDB.
+- **Service worker:** ya no borra el precache de Workbox ni los modelos (`transformers-cache`) al activarse.
+- **AutoUpdateGuard y "Forzar actualización":** limpian la app sin borrar los modelos descargados.
+- **Versión:** `__APP_VERSION__` en Ajustes; `version.json`/`changelog.json` se generan solo en `dist/`.
+- **Salud:** `syncHealthFromParams` (Atajos de Apple) se ejecuta al abrir la app y `useHealth` muestra su sugerencia en Inicio.
+
+### Changed
+- **IA local por dispositivo:** Mac/iPad con WebGPU → Llama 3.2 1B (q4f16 si hay `shader-f16`); iPhone o sin WebGPU → Qwen 2.5 0.5B en q4. Fallback automático WebGPU → WASM y a un modelo más ligero si Safari se cierra durante la carga.
+- **Prompt:** se usa la plantilla de chat de cada modelo (Transformers.js) en lugar de armarla a mano.
+- **Rendimiento:** progreso de descarga limitado a 1 mensaje por punto porcentual; `App` usa selectores finos; se eliminó el puente de escritura a las keys legacy.
+
 ## [3.0.4] - 2026-03-27
 ### 🔥 Evolución de Inteligencia (Hardware Accelerated)
 - **Engine Upgrade**: Migración a **Transformers.js v3** con soporte oficial para **WebGPU**.

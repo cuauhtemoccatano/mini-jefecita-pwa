@@ -1,95 +1,100 @@
 import { useCallback } from 'react';
 import { useStore } from '../store/useStore';
+import { buildRAGContext, saveMemory } from '../rag_engine.js';
+
+const HISTORY_IN_PROMPT = 10; // últimos mensajes que ve el modelo (contexto corto = más rápido en iPhone)
 
 /**
- * Hook de IA: Neural Link (v4.1.3)
- * Delega toda la lógica de estado al store global (`useStore`)
- * para evitar fugas de memoria y duplicados en iOS/Safari.
+ * Hook de IA: Neural Link
+ * El worker vive en el store global (`useStore`) para no duplicarlo en iOS/Safari.
+ *
+ * generate(text, onChunk, onComplete, options)
+ *   options.saveToHistory  guarda pregunta y respuesta en el chat (ChatView)
+ *   options.useHistory     incluye la conversación previa en el contexto
+ *   options.useMemory      añade memoria semántica (RAG) si Supabase está configurado
  */
 export function useAI() {
-  const { 
-    userData, 
-    worker, 
-    aiState, 
-    initAI, 
-    setAIState 
-  } = useStore();
+  const worker = useStore((s) => s.worker);
+  const aiState = useStore((s) => s.aiState);
+  const initAI = useStore((s) => s.initAI);
 
-  // Generación Transmisión Neural
-  const generate = useCallback(async (userMessage, onChunk, onComplete) => {
-    if (!worker || !aiState.isReady) return;
+  const generate = useCallback(async (userMessage, onChunk, onComplete, options = {}) => {
+    const { saveToHistory = false, useHistory = true, useMemory = true } = options;
+    const store = useStore.getState();
+    const { userData } = store;
 
-    setAIState({ isThinking: true, isGenerating: true });
+    if (!worker || !store.aiState.isReady || store.aiState.isGenerating) return false;
 
-    // Recuperar contexto RAG si está disponible
+    store.setAIState({ isThinking: true, isGenerating: true });
+    if (saveToHistory) store.appendChat({ role: 'user', content: userMessage });
+
     let ragContext = '';
-    try {
-      if (typeof window.buildRAGContext === 'function') {
-        ragContext = await window.buildRAGContext(userMessage);
-      }
-    } catch (e) {
-      console.warn('⚠️ MQA: RAG Context unavailable.');
+    if (useMemory) {
+      try { ragContext = await buildRAGContext(userMessage); }
+      catch { console.warn('⚠️ MQA: RAG Context unavailable.'); }
     }
 
-    // Construcción de Prompt (ChatML / Llama)
-    const now = new Date().toLocaleString();
-    const systemPrompt = `Eres ${userData.jadeName}, una esencia inteligente calmada y poética.
-    DATOS ACTUALES:
-    - Fecha/Hora: ${now}
-    ${ragContext}`;
+    const now = new Date().toLocaleString('es-MX');
+    const system = [
+      `Eres ${userData.jadeName}, la asistente personal de ${userData.name}. Responde siempre en español, de forma cálida, clara y breve.`,
+      `Fecha y hora: ${now}.`,
+      ragContext,
+    ].filter(Boolean).join('\n');
 
-    const modelType = userData.brain === 'ULTRA' ? 'llama' : 'qwen';
-    let prompt = '';
-    
-    if (modelType === 'llama') {
-        prompt = `<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n${systemPrompt}<|eot_id|>`;
-        userData.chatHistory.forEach(m => {
-            prompt += `<|start_header_id|>${m.role}<|end_header_id|>\n\n${m.content}<|eot_id|>`;
-        });
-        prompt += `<|start_header_id|>user<|end_header_id|>\n\n${userMessage}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n`;
-    } else {
-        prompt = `<|im_start|>system\n${systemPrompt}<|im_end|>\n`;
-        userData.chatHistory.forEach(m => {
-            prompt += `<|im_start|>${m.role}\n${m.content}<|im_end|>\n`;
-        });
-        prompt += `<|im_start|>user\n${userMessage}<|im_end|>\n<|im_start|>assistant\n`;
-    }
+    // Historial previo (sin el mensaje recién agregado)
+    const history = useHistory
+      ? (useStore.getState().userData.chatHistory || [])
+          .slice(saveToHistory ? 0 : undefined, saveToHistory ? -1 : undefined)
+          .slice(-HISTORY_IN_PROMPT)
+          .filter((m) => m.role === 'user' || m.role === 'assistant')
+      : [];
 
-    const handler = (e) => {
-      const { type, data } = e.data;
-      
-      if (type === 'chunk') {
-        if (onChunk) onChunk(data);
-      }
-      
-      if (type === 'complete') {
-        setAIState({ isThinking: false, isGenerating: false });
-        if (onComplete) onComplete(data);
+    const messages = [
+      { role: 'system', content: system },
+      ...history.map(({ role, content }) => ({ role, content })),
+      { role: 'user', content: userMessage },
+    ];
+
+    return new Promise((resolve) => {
+      const finish = (ok) => {
         worker.removeEventListener('message', handler);
-      }
-      
-      if (type === 'error') {
-        setAIState({ isThinking: false, isGenerating: false });
-        worker.removeEventListener('message', handler);
-      }
-    };
+        useStore.getState().setAIState({ isThinking: false, isGenerating: false });
+        resolve(ok);
+      };
 
-    worker.addEventListener('message', handler);
-    worker.postMessage({
-      type: 'generate',
-      data: {
-        fullPrompt: prompt,
-        settings: { max_new_tokens: 300, temperature: 0.7 }
-      }
+      const handler = (e) => {
+        const { type, data } = e.data;
+        if (type === 'chunk') {
+          useStore.getState().setAIState({ isThinking: false });
+          onChunk?.(data);
+        }
+        if (type === 'complete') {
+          if (saveToHistory && data) {
+            useStore.getState().appendChat({ role: 'assistant', content: data });
+            saveMemory({ type: 'chat', content: `Usuario: ${userMessage}\n${userData.jadeName}: ${data}` });
+          }
+          onComplete?.(data);
+          finish(true);
+        }
+        if (type === 'error' && data?.context === 'generate') {
+          onComplete?.(null, data.message);
+          finish(false);
+        }
+      };
+
+      worker.addEventListener('message', handler);
+      worker.postMessage({ type: 'generate', data: { messages } });
     });
+  }, [worker]);
 
-  }, [userData, aiState.isReady, worker, setAIState]);
-
-  return { 
-    isReady: aiState.isReady, 
-    isGenerating: aiState.isGenerating, 
-    status: aiState.status, 
-    initAI, 
-    generate 
+  return {
+    isReady: aiState.isReady,
+    isGenerating: aiState.isGenerating,
+    status: aiState.status,
+    progress: aiState.progress,
+    error: aiState.error,
+    model: aiState.model,
+    initAI,
+    generate
   };
 }
