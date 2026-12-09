@@ -67,6 +67,8 @@ export default defineConfig({
       injectManifest: {
         swDest: 'dist/sw.js',
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+        // index.html se sirve red-primero desde sw.js (si se precachea, Safari queda en la versión vieja)
+        globIgnores: ['**/index.html'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024
       },
       manifest: false,
@@ -81,6 +83,12 @@ export default defineConfig({
     format: 'es'
   },
   server: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    }
+  },
+  preview: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',

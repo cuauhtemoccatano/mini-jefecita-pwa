@@ -17,7 +17,7 @@ self.addEventListener('install', (event) => {
 // ── 3. ACTIVATE: reclamar clientes y borrar SOLO cachés obsoletos ──────────
 // No se toca el precache de Workbox (lo administra cleanupOutdatedCaches),
 // ni los modelos de IA (transformers-cache / neural-weights), ni las fuentes.
-const LEGACY_RUNTIME_CACHES = ['root-page', 'static-resources'];
+const LEGACY_RUNTIME_CACHES = ['root-page', 'root-page-v2', 'static-resources'];
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -41,13 +41,17 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// ── 5. Root page: NetworkFirst ─────────────────────────────────────────────
+// ── 5. Navegación (index.html): SIEMPRE red primero ──────────────────────────
+// index.html NO va en el precache (ver globIgnores en vite.config.js). Si fuera
+// precacheado, Safari abriría siempre el HTML viejo -> bundle viejo, hasta que el
+// SW nuevo terminara de instalarse (cosa que iOS interrumpe a menudo).
+// Con red: HTML nuevo -> bundle nuevo. Sin red (3 s): última copia guardada.
 registerRoute(
-  ({ url }) => url.pathname === '/' || url.pathname === '/index.html',
+  ({ request }) => request.mode === 'navigate',
   new NetworkFirst({
-    cacheName: 'root-page-v2',
+    cacheName: 'root-page-v3',
     networkTimeoutSeconds: 3,
-    plugins: [new ExpirationPlugin({ maxEntries: 1, maxAgeSeconds: 60 })],
+    plugins: [new ExpirationPlugin({ maxEntries: 5 })],
   })
 );
 

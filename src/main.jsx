@@ -5,38 +5,13 @@ import './assets/css/main.css';
 import './assets/css/awakening.css';
 
 import App from './App';
-import { clearAppCaches } from './js/cache_utils.js';
-
-// --- AutoUpdateGuard ---
-// Red de seguridad para Safari/PWA: si el servidor publica otra versión, limpia
-// los cachés de la app (NO los modelos de IA), pide al SW que se actualice y recarga una vez.
-const autoUpdateGuard = async () => {
-    try {
-        const response = await fetch('/version.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!response.ok) return false;
-        const serverData = await response.json();
-        const localVersion = localStorage.getItem('mqa_v_sync');
-        localStorage.setItem('mqa_v_sync', serverData.version);
-
-        if (localVersion && localVersion !== serverData.version) {
-            console.log(`🔄 MQA: ${localVersion} → ${serverData.version}. Actualizando...`);
-            if ('serviceWorker' in navigator) {
-                const reg = await navigator.serviceWorker.getRegistration();
-                await reg?.update().catch(() => {});
-            }
-            await clearAppCaches({ keepPrecache: true });
-            window.location.reload();
-            return true;
-        }
-    } catch (e) {
-        // Sin red, en desarrollo o sin version.json: seguimos con normalidad
-    }
-    return false;
-};
+import { checkForUpdate, watchForUpdates } from './js/update_guard.js';
 
 const init = async () => {
-    const isUpdating = await autoUpdateGuard();
+    // Detector de versión (Safari/PWA): al abrir y cada vez que la app vuelve a primer plano
+    const isUpdating = await checkForUpdate({ force: true });
     if (isUpdating) return;
+    watchForUpdates();
 
     const rootElement = document.getElementById('mqa-react-root');
     if (rootElement) {

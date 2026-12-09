@@ -3,6 +3,7 @@ import { Sparkles, Activity, Clock, Zap, Leaf } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { useAI } from '../js/hooks/useAI';
 import { useHealth } from '../js/hooks/useHealth';
+import { getUpdateState, subscribeUpdate, checkForUpdate } from '../js/update_guard.js';
 
 /**
  * HomeView (v4.1.0) - Neural React Edition
@@ -13,6 +14,8 @@ export default function HomeView() {
   const { trend } = useHealth();
   const { isReady, generate, model, status, error } = useAI();
   const [insight, setInsight] = useState('');
+  const [update, setUpdate] = useState(getUpdateState);
+  useEffect(() => subscribeUpdate(setUpdate), []);
 
   // Insight cognitivo basado en biometría: una sola vez por sesión
   useEffect(() => {
@@ -120,7 +123,16 @@ export default function HomeView() {
       <div className="text-center space-y-1 pb-2">
         <p className="text-[11px] font-semibold text-neutral-500 tracking-wider">
           v{__APP_VERSION__} · build {__BUILD_ID__}
+          {update.latest && !update.stale && <span className="text-primary/70"> · al día</span>}
         </p>
+        {update.stale && (
+          <button
+            onClick={() => { sessionStorage.removeItem('mqa_reloaded_for_build'); checkForUpdate({ force: true }); }}
+            className="text-[11px] font-bold text-primary underline underline-offset-2"
+          >
+            Hay una versión nueva (v{update.latest}) · Actualizar
+          </button>
+        )}
         <p className="text-[10px] text-neutral-600">
           IA: {error
             ? 'error al cargar'
