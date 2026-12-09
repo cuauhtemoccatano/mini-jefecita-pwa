@@ -70,7 +70,7 @@ export default function SettingsModal({ isOpen, onClose }) {
         <header className="p-6 border-b border-white/5 flex justify-between items-center">
           <div className="flex flex-col">
             <h2 className="text-xl font-bold text-white tracking-tight">Ajustes de Consciencia</h2>
-            <span className="text-[10px] text-primary/70 font-bold uppercase tracking-[0.2em]">Neural System v4.0.0</span>
+            <span className="text-[10px] text-primary/70 font-bold uppercase tracking-[0.2em]">Neural System v{import.meta.env.VITE_APP_VERSION}</span>
           </div>
           <button 
             onClick={onClose} 

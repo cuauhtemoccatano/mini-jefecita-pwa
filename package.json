@@ -1,15 +1,15 @@
 {
   "name": "mini-jefecita",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "type": "module",
   "private": true,
-  "description": "Sentient Personal Assistant PWA - Neural React Edition (v4.1.0)",
+  "description": "Sentient Personal Assistant PWA - Neural React Edition",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "test": "vitest",
     "preview": "vite preview",
-    "ship": "npx vercel --prod --yes"
+    "ship": "npm run build && npx vercel --prod --yes"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.0.1",
