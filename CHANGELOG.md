@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.2] - 2026-12-09
+### Fixed
+- **Actualizaciones en Safari/PWA:** `index.html` ya no se precachea; la navegación va red-primero (con copia offline). Antes Safari abría siempre el HTML viejo y por tanto el bundle viejo.
+- **Detector de versión:** compara el build en ejecución (`__BUILD_ID__`) con `/version.json` al abrir y cada vez que la app vuelve a primer plano; recarga una sola vez por build nuevo.
+- **Inicio:** indica "al día" o "Hay una versión nueva · Actualizar".
+- **Headers:** `/`, `version.json` y `changelog.json` sin caché.
+
 ## [4.2.1] - 2026-12-09
 ### Added
 - **Inicio:** muestra `v{versión} · build {id}` y el modelo de IA activo (GPU/CPU y precisión) para saber si la app está actualizada.
