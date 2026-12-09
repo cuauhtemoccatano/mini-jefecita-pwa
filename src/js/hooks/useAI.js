@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useStore } from '../store/useStore';
 import { buildRAGContext, saveMemory } from '../rag_engine.js';
+import { explicitFact, looksPersonal, extractionPrompt, parseExtracted, factsForPrompt } from '../memory.js';
 
 const HISTORY_IN_PROMPT = 10; // últimos mensajes que ve el modelo (contexto corto = más rápido en iPhone)
 
@@ -11,22 +12,38 @@ const HISTORY_IN_PROMPT = 10; // últimos mensajes que ve el modelo (contexto co
  * generate(text, onChunk, onComplete, options)
  *   options.saveToHistory  guarda pregunta y respuesta en el chat (ChatView)
  *   options.useHistory     incluye la conversación previa en el contexto
- *   options.useMemory      añade memoria semántica (RAG) si Supabase está configurado
+ *   options.useMemory      añade lo que la IA sabe del usuario (js/memory.js) y la
+ *                          memoria semántica (RAG) si Supabase está configurado
  */
 export function useAI() {
   const worker = useStore((s) => s.worker);
   const aiState = useStore((s) => s.aiState);
   const initAI = useStore((s) => s.initAI);
 
-  const generate = useCallback(async (userMessage, onChunk, onComplete, options = {}) => {
+  const generate = useCallback(async function generate(userMessage, onChunk, onComplete, options = {}) {
     const { saveToHistory = false, useHistory = true, useMemory = true, settings } = options;
     const store = useStore.getState();
     const { userData } = store;
+
+    // Guarda datos en la memoria local (y cifrados en la nube si hay Llave Maestra)
+    const rememberFacts = (texts) => {
+      const added = useStore.getState().addFacts(texts);
+      for (const f of added) saveMemory({ type: 'fact', content: f.text });
+      return added;
+    };
+    const learnFrom = (msg) => generate(extractionPrompt(userData.name, msg), null, (raw) => {
+      const facts = parseExtracted(raw, msg, userData.name);
+      if (facts.length) rememberFacts(facts);
+    }, { useHistory: false, useMemory: false, settings: { do_sample: false, max_new_tokens: 60 } });
 
     if (!worker || !store.aiState.isReady || store.aiState.isGenerating) return false;
 
     store.setAIState({ isThinking: true, isGenerating: true });
     if (saveToHistory) store.appendChat({ role: 'user', content: userMessage });
+
+    // "Recuerda que …": se guarda tal cual, sin esperar al modelo
+    const explicit = saveToHistory ? explicitFact(userMessage) : null;
+    if (explicit) rememberFacts([explicit]);
 
     let ragContext = '';
     if (useMemory) {
@@ -38,6 +55,8 @@ export function useAI() {
     const system = [
       `Eres ${userData.jadeName}, la asistente personal de ${userData.name}. Responde siempre en español, de forma cálida, clara y breve.`,
       `Fecha y hora: ${now}.`,
+      useMemory ? factsForPrompt(useStore.getState().userData.facts, userMessage) : '',
+      explicit ? `Acabas de guardar en tu memoria: "${explicit}". Responde solo con una frase corta y cálida, como: "Listo, lo voy a recordar."` : '',
       ragContext,
     ].filter(Boolean).join('\n');
 
@@ -75,6 +94,10 @@ export function useAI() {
           }
           onComplete?.(data);
           finish(true);
+          // Después de responder, aprender datos duraderos del mensaje (en segundo plano)
+          if (saveToHistory && !explicit && looksPersonal(userMessage)) {
+            setTimeout(() => learnFrom(userMessage), 300);
+          }
         }
         if (type === 'error' && data?.context === 'generate') {
           onComplete?.(null, data.message);

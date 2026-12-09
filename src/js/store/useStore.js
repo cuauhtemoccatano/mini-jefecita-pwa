@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { pickProfile, probeDevice } from '../device_profile.js';
+import { mergeFacts } from '../memory.js';
 
 const MAX_CHAT_HISTORY = 60; // mensajes guardados en el dispositivo
 
@@ -14,6 +15,7 @@ const DEFAULT_USER = {
   remindersCount: 0,
   chatHistory: [],
   dailyNote: null, // { day, part, text } frase de la IA para Inicio, una por momento del día
+  facts: [], // memoria: [{ id, text, at }] cosas que la IA sabe del usuario (ver js/memory.js)
   onboarded: false,
 };
 
@@ -120,6 +122,16 @@ export const useStore = create(
         console.log('✨ MQA: Biometría sincronizada vía Atajo Apple.');
         return update;
       },
+
+      // Memoria: devuelve los datos realmente nuevos
+      addFacts: (texts) => {
+        const { facts, added } = mergeFacts(get().userData.facts || [], texts);
+        if (added.length) set((state) => ({ userData: { ...state.userData, facts } }));
+        return added;
+      },
+      removeFact: (id) => set((state) => ({
+        userData: { ...state.userData, facts: (state.userData.facts || []).filter((f) => f.id !== id) },
+      })),
 
       // Historial de chat (persistido, con tope)
       appendChat: (...messages) => set((state) => ({

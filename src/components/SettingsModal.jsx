@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Check } from 'lucide-react';
+import { X, Check, Trash2, Plus } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { clearAppCaches } from '../js/cache_utils.js';
 import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
@@ -20,6 +20,7 @@ const AURAS = [
   { id: 'amber', color: '#FF8A50', title: 'Ámbar' },
 ];
 
+const NO_FACTS = [];
 const fmtSize = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb / 10) * 10} MB`);
 
 /** Opción de la lista de modelos (radio). */
@@ -57,6 +58,10 @@ export default function SettingsModal({ isOpen, onClose }) {
   const setUserData = useStore((s) => s.setUserData);
   const reloadAI = useStore((s) => s.reloadAI);
   const aiState = useStore((s) => s.aiState);
+  const facts = useStore((s) => s.userData.facts) || NO_FACTS;
+  const addFacts = useStore((s) => s.addFacts);
+  const removeFact = useStore((s) => s.removeFact);
+  const [newFact, setNewFact] = useState('');
 
   const [form, setForm] = useState(() => pickEditable(userData));
   const [vaultReady, setVaultReady] = useState(true);
@@ -192,6 +197,32 @@ export default function SettingsModal({ isOpen, onClose }) {
                 );
               })}
             </div>
+          </Section>
+
+          <Section title="Lo que recuerdo de ti"
+            note={`${form.jadeName || 'Tu IA'} lo usa para conversar contigo. Se guarda en este dispositivo. También aprende cuando le dices "recuerda que…".`}>
+            <div className="group">
+              {facts.length === 0 && (
+                <p className="row text-[15px] text-fg-3">Todavía nada. Cuéntale de ti en Conversar.</p>
+              )}
+              {[...facts].reverse().map((f) => (
+                <div key={f.id} className="row !py-1.5">
+                  <span className="min-w-0 flex-1 text-[15px] text-fg">{f.text}</span>
+                  <button className="icon-btn shrink-0" onClick={() => removeFact(f.id)} aria-label={`Olvidar: ${f.text}`}>
+                    <Trash2 size={18} className="text-fg-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <form className="mt-2 flex gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              const t = newFact.trim();
+              if (t.length >= 3) { addFacts([t]); setNewFact(''); }
+            }}>
+              <input value={newFact} onChange={(e) => setNewFact(e.target.value)} className="field flex-1"
+                placeholder="Agregar algo, p. ej. Mi perro se llama Toby" aria-label="Agregar algo que deba recordar" maxLength={160} />
+              <button type="submit" className="btn-quiet !min-h-[50px] !px-4" aria-label="Agregar"><Plus size={20} /></button>
+            </form>
           </Section>
 
           {!vaultReady && (

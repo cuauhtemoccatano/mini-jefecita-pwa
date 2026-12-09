@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SmolLM2 se retiró: casi no habla español.
 
 ### IA
+- El chat recuerda: guarda en el dispositivo "lo que sé de ti" (al decir "recuerda que…" o aprendiéndolo de la conversación, con un filtro que descarta datos que no salieron de tus palabras). Se puede ver, agregar y borrar en Ajustes. Con Llave Maestra se respalda cifrado.
 - Cinco modelos para elegir en Ajustes: Qwen 3.5 0.8B, LFM2 1.2B, Gemma 3 1B, Llama 3.2 1B y Qwen 2.5 0.5B. Cada uno muestra su tamaño, si ya está descargado y si cabe en el dispositivo.
 - "Automática" decide con el tipo de dispositivo, la memoria (donde el navegador la expone), los límites de la GPU, el espacio libre y la velocidad medida en el propio dispositivo. iPhone: Qwen 3.5 0.8B; iPad y Mac: Gemma 3 1B. Un modelo lento o que cerró la app se evita después.
 - La descarga del modelo ya no se pierde si la app pasa a segundo plano: se baja en partes de 8 MB guardadas en el dispositivo y, al volver o recuperar la red, continúa donde iba. Un corte de red ya no hace que se cambie a otro modelo.
