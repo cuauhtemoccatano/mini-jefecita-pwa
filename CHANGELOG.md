@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ya no se muestran valores inventados (85 % de energía, 7 días de racha, HRV 52).
 - SmolLM2 se retiró: casi no habla español.
 
+### Salud y calendario del iPhone
+- Nuevo camino para que un Atajo de iPhone mande Salud y Calendario: POST a la tabla `phone_sync` de Supabase (RLS por x-device-id); la app los recoge al abrirse y los borra. El camino por URL no llegaba a la app instalada (iOS 17+ separa sus datos de Safari).
+- Inicio muestra el próximo evento del día y el chat conoce tu agenda de hoy.
+- Ajustes trae la guía y los datos para armar el Atajo.
+- Requiere ejecutar `supabase/migrations/20261209_phone_sync.sql`.
+
 ### IA
 - El chat recuerda: guarda en el dispositivo "lo que sé de ti" (al decir "recuerda que…" o aprendiéndolo de la conversación, con un filtro que descarta datos que no salieron de tus palabras). Se puede ver, agregar y borrar en Ajustes. Con Llave Maestra se respalda cifrado.
 - Cinco modelos para elegir en Ajustes: Qwen 3.5 0.8B, LFM2 1.2B, Gemma 3 1B, Llama 3.2 1B y Qwen 2.5 0.5B. Cada uno muestra su tamaño, si ya está descargado y si cabe en el dispositivo.

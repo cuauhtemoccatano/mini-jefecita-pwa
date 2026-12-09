@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { pullPhoneSync } from './js/phone_sync.js';
 import { useStore } from './js/store/useStore';
 
 import Aura from './components/Aura';
@@ -13,7 +14,7 @@ import RemindersView from './components/RemindersView';
 import JournalView from './components/JournalView';
 import ChatView from './components/ChatView';
 import ZenView from './components/ZenView';
-import { syncHealth } from './js/rag_engine.js';
+import { syncHealth, getDeviceId } from './js/rag_engine.js';
 
 const VIEWS = {
   inicio: HomeView,
@@ -30,10 +31,19 @@ export default function App() {
   const initAI = useStore((s) => s.initAI);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Atajos de Apple (?steps=..&hrv=..)
+  // Atajos de Apple: por URL (?steps=..&hrv=.., sólo llega si se abre en Safari) y
+  // por Supabase (phone_sync), que sí llega a la app instalada.
   useEffect(() => {
     const health = useStore.getState().syncHealthFromParams();
     if (health) syncHealth(useStore.getState().healthData);
+    const pull = () => {
+      if (document.visibilityState !== 'visible') return;
+      const st = useStore.getState();
+      pullPhoneSync(getDeviceId(), st.setHealthData, st.setCalendarData);
+    };
+    pull();
+    document.addEventListener('visibilitychange', pull);
+    return () => document.removeEventListener('visibilitychange', pull);
   }, []);
 
   useEffect(() => {

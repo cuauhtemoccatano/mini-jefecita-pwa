@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Footprints, PenLine, Wind, ChevronRight, Leaf } from 'lucide-react';
+import { Bell, Footprints, PenLine, Wind, ChevronRight, Leaf, CalendarDays } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { useAI } from '../js/hooks/useAI';
 import { useHealth } from '../js/hooks/useHealth';
@@ -7,6 +7,7 @@ import { getUpdateState, subscribeUpdate, checkForUpdate } from '../js/update_gu
 import { authoredLine, cleanCompanionLine, canSpeakOnHome, dayKey, partOfDay } from '../js/companion.js';
 import { loadActivity, computeStreak, minutesToday } from '../js/activity.js';
 import Orb from './Orb';
+import { nextEvent } from '../js/phone_sync.js';
 
 let noteInFlight = false; // una sola generación a la vez, aunque Inicio se vuelva a montar
 
@@ -69,6 +70,13 @@ export default function HomeView() {
   const [update, setUpdate] = useState(getUpdateState);
   useEffect(() => subscribeUpdate(setUpdate), []);
 
+  const calendarData = useStore((s) => s.calendarData);
+  const agenda = useMemo(() => {
+    if (!calendarData?.events?.length || (calendarData.day && calendarData.day !== dayKey())) return null;
+    const now = new Date().toTimeString().slice(0, 5);
+    return { next: nextEvent(calendarData, now), count: calendarData.events.length };
+  }, [calendarData]);
+
   const today = useMemo(() => {
     const reminders = readJSON('mqa_reminders').filter((t) => !t.completed);
     const activity = loadActivity();
@@ -116,6 +124,14 @@ export default function HomeView() {
 
       <h2 className="section-title">Para hoy</h2>
       <div className="group enter">
+        {agenda && (
+          <Row
+            icon={CalendarDays}
+            title={agenda.next ? `${agenda.next.start ? `${agenda.next.start} · ` : ''}${agenda.next.title}` : 'Ya no tienes eventos hoy'}
+            detail={`${agenda.count} evento${agenda.count === 1 ? '' : 's'} en tu calendario hoy`}
+            onClick={() => setView('conversar')}
+          />
+        )}
         <Row
           icon={Bell}
           title={firstReminder ? firstReminder.text : 'Nada pendiente'}

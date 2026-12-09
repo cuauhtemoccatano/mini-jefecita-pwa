@@ -71,6 +71,8 @@ export const useStore = create(
       userData: { ...DEFAULT_USER },
       healthData: { ...DEFAULT_HEALTH },
       activeView: 'inicio',
+      calendarData: null, // { day, events: [{ start, end, title }], syncedAt } desde el Atajo
+      setCalendarData: (calendarData) => set({ calendarData }),
 
       // Estado volátil (No persistido)
       aiState: {
@@ -263,7 +265,8 @@ export const useStore = create(
       // Solo persistimos datos de usuario y salud
       partialize: (state) => ({
         userData: state.userData,
-        healthData: state.healthData
+        healthData: state.healthData,
+        calendarData: state.calendarData,
       }),
       onRehydrateStorage: () => {
         return (rehydratedState, error) => {

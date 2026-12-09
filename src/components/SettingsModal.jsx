@@ -3,7 +3,8 @@ import { X, Check, Trash2, Plus } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { clearAppCaches } from '../js/cache_utils.js';
 import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
-import { syncProfile } from '../js/rag_engine.js';
+import { syncProfile, getDeviceId, isSupabaseConfigured } from '../js/rag_engine.js';
+import { shortcutConfig } from '../js/phone_sync.js';
 import { MODELS, pickProfile, probeDevice, resolveChoice } from '../js/device_profile.js';
 import { loadSpeeds } from '../js/store/useStore';
 
@@ -24,6 +25,55 @@ const NO_FACTS = [];
 const fmtSize = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb / 10) * 10} MB`);
 
 /** Opción de la lista de modelos (radio). */
+function CopyField({ label, value }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="row !items-start !py-2">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-fg-3">{label}</span>
+        <span className="block break-all font-mono text-[12px] text-fg-2">{value}</span>
+      </span>
+      <button className="btn-quiet shrink-0 !min-h-[44px] !px-3 text-[14px]"
+        onClick={async () => { try { await navigator.clipboard.writeText(value); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* sin portapapeles */ } }}>
+        {done ? 'Copiado' : 'Copiar'}
+      </button>
+    </div>
+  );
+}
+
+/** Guía para el Atajo de iPhone que manda Salud y Calendario a la app. */
+function PhoneSyncGuide() {
+  const [open, setOpen] = useState(false);
+  if (!isSupabaseConfigured()) return null;
+  const cfg = shortcutConfig(getDeviceId());
+  return (
+    <Section title="Salud y calendario del iPhone"
+      note="Tus datos viajan a tu Supabase, solo este dispositivo puede leerlos y se borran en cuanto la app los recoge.">
+      <div className="group">
+        <button className="row" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <span className="flex-1 text-left text-[16px] text-fg">{open ? 'Ocultar instrucciones' : 'Conectar con un Atajo'}</span>
+        </button>
+        {open && (
+          <>
+            <ol className="row !block list-decimal space-y-1.5 pl-9 text-[14px] text-fg-2">
+              <li>Abre Atajos → Automatización → Nueva → <b>Hora del día</b> (por ejemplo 7:00 y 20:00) → Ejecutar inmediatamente.</li>
+              <li>Agrega <b>Buscar muestras de salud</b> para Pasos, Sueño y Variabilidad de frecuencia cardiaca (de hoy).</li>
+              <li>Agrega <b>Buscar eventos del calendario</b> de hoy y con <b>Texto</b> arma una línea por evento: hora y título.</li>
+              <li>Agrega <b>Obtener contenido de URL</b>: método POST, la dirección de abajo y los encabezados <code>apikey</code>, <code>x-device-id</code> y <code>Content-Type: application/json</code>.</li>
+              <li>En el cuerpo (JSON) usa el formato de abajo, una vez para salud y otra para calendario.</li>
+            </ol>
+            <CopyField label="Dirección (URL)" value={cfg.url} />
+            <CopyField label="Encabezado apikey" value={cfg.apikey} />
+            <CopyField label="Encabezado x-device-id" value={cfg.deviceId} />
+            <CopyField label="Cuerpo para salud" value={cfg.healthBody} />
+            <CopyField label="Cuerpo para calendario" value={cfg.calendarBody} />
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 function ModelOption({ checked, disabled, onSelect, title, badge, detail, note }) {
   return (
     <label className={`row ${disabled ? 'opacity-45' : 'cursor-pointer'}`}>
@@ -224,6 +274,8 @@ export default function SettingsModal({ isOpen, onClose }) {
               <button type="submit" className="btn-quiet !min-h-[50px] !px-4" aria-label="Agregar"><Plus size={20} /></button>
             </form>
           </Section>
+
+          <PhoneSyncGuide />
 
           {!vaultReady && (
             <Section title="Llave Maestra" note="Escríbela para cifrar tus datos y poder recuperarlos en otro dispositivo.">

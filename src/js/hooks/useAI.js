@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import { useStore } from '../store/useStore';
 import { buildRAGContext, saveMemory } from '../rag_engine.js';
+import { calendarForPrompt } from '../phone_sync.js';
+import { dayKey } from '../companion.js';
 import { explicitFact, looksPersonal, extractionPrompt, parseExtracted, factsForPrompt } from '../memory.js';
 
 const HISTORY_IN_PROMPT = 10; // últimos mensajes que ve el modelo (contexto corto = más rápido en iPhone)
@@ -56,6 +58,7 @@ export function useAI() {
       `Eres ${userData.jadeName}, la asistente personal de ${userData.name}. Responde siempre en español, de forma cálida, clara y breve.`,
       `Fecha y hora: ${now}.`,
       useMemory ? factsForPrompt(useStore.getState().userData.facts, userMessage) : '',
+      useMemory ? calendarForPrompt(useStore.getState().calendarData, dayKey()) : '',
       explicit ? `Acabas de guardar en tu memoria: "${explicit}". Responde solo con una frase corta y cálida, como: "Listo, lo voy a recordar."` : '',
       ragContext,
     ].filter(Boolean).join('\n');
