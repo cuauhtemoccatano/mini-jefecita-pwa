@@ -30,6 +30,27 @@ const DEFAULT_HEALTH = {
 const LEGACY_KEYS = ['user_settings', 'health_data'];
 const AI_LOADING_KEY = 'mqa_ai_loading'; // modelo cuya carga está en curso
 
+/** Reanuda la descarga cuando la app está visible y hay red. */
+let resumeTimer = null;
+let resumeAttempts = 0; // reintentos seguidos sin éxito
+function scheduleResume(resume, onGiveUp) {
+  if (typeof document === 'undefined') return;
+  if (++resumeAttempts > 8) { resumeAttempts = 0; onGiveUp(); return; }
+  const tryNow = () => {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+    cleanup();
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(resume, 1500 * resumeAttempts);
+  };
+  const cleanup = () => {
+    document.removeEventListener('visibilitychange', tryNow);
+    window.removeEventListener('online', tryNow);
+  };
+  document.addEventListener('visibilitychange', tryNow);
+  window.addEventListener('online', tryNow);
+  tryNow(); // si ya está visible y con red, reintenta enseguida
+}
+
 export const useStore = create(
   persist(
     (set, get) => ({
@@ -137,24 +158,39 @@ export const useStore = create(
             const { type, data } = e.data;
             if (type === 'loading') {
               current = { ...current, ...data, modelLabel: labelOf(data.modelId) };
-              localStorage.setItem(AI_LOADING_KEY, data.modelId);
               get().setAIState({ model: current, progress: 0, status: `Preparando ${current.modelLabel}…` });
             }
             if (type === 'progress') {
+              // Avanzó más allá de lo que ya tenía: la descarga sí está progresando
+              if ((data.progress || 0) > (get().aiState.progress || 0)) resumeAttempts = 0;
+              // Descarga terminada: lo que sigue (crear la sesión en GPU) es lo que puede
+              // agotar la memoria. Sólo desde aquí cuenta como "cierre por memoria"; si
+              // Safari mata la app en segundo plano a media descarga, no se baja de modelo.
+              if (data.progress >= 99 && data.totalMB > 100) localStorage.setItem(AI_LOADING_KEY, current.modelId);
               const size = data.totalMB ? ` · ${data.loadedMB}/${data.totalMB} MB` : '';
-              get().setAIState({ status: `Descargando ${current.modelLabel}${size}`, progress: data.progress || 0 });
+              const status = data.progress >= 99 ? `Preparando ${current.modelLabel}…` : `Descargando ${current.modelLabel}${size}`;
+              get().setAIState({ status, progress: data.progress || 0 });
             }
             if (type === 'ready') {
               localStorage.removeItem(AI_LOADING_KEY);
+              resumeAttempts = 0;
               const model = data.device ? { ...current, ...data } : get().aiState.model;
               get().setAIState({ isReady: true, status: 'Lista', progress: 100, model });
               console.log(`✨ MQA: ${model.modelLabel} listo vía ${model.device} (${model.dtype}) en ${deviceType}`);
             }
             if (type === 'error' && data?.context === 'init') {
               localStorage.removeItem(AI_LOADING_KEY);
-              get().setAIState({ error: data.message, status: 'No pude cargar', isReady: false });
               workerInstance.terminate();
               set({ worker: null });
+              if (data.retryable) {
+                // La descarga se cortó (segundo plano o sin red). Lo descargado se guarda
+                // por partes: se reanuda sola al volver a la app o al recuperar la red.
+                get().setAIState({ status: 'Descarga en pausa · sigue al volver', isReady: false, error: null });
+                scheduleResume(() => get().reloadAI(), () =>
+                  get().setAIState({ error: data.message, status: 'No pude descargar la IA' }));
+              } else {
+                get().setAIState({ error: data.message, status: 'No pude cargar', isReady: false });
+              }
             }
           };
           workerInstance.onerror = (e) => {

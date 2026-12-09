@@ -5,7 +5,7 @@
  *  · neural-weights     → caché del service worker para huggingface/CDNs
  *  · google-fonts       → tipografías
  */
-export const PRESERVED_CACHES = ['transformers-cache', 'neural-weights', 'google-fonts'];
+export const PRESERVED_CACHES = ['transformers-cache', 'neural-weights', 'mqa-model-parts'];
 
 export const isPreservedCache = (name) => PRESERVED_CACHES.some((p) => name.includes(p));
 

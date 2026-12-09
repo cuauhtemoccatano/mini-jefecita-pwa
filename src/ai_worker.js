@@ -1,4 +1,5 @@
 import { pipeline, env, TextStreamer } from '@huggingface/transformers';
+import { createResumableFetch, clearModelParts } from './js/resumable_fetch.js';
 
 /**
  * Mini Jefecita - Neural Web Worker (ai_worker.js)
@@ -23,13 +24,21 @@ const files = new Map();
 let lastProgress = -1;
 function reportProgress(p) {
   if (p.status === 'progress' && p.file) {
-    files.set(p.file, { loaded: p.loaded || 0, total: p.total || 0 });
+    track(p.file, p.loaded || 0, p.total || 0);
   } else if (p.status === 'done' && p.file && files.has(p.file)) {
     const f = files.get(p.file);
-    files.set(p.file, { loaded: f.total, total: f.total });
-  } else {
-    return;
+    track(p.file, f.total, f.total);
   }
+}
+
+// Las descargas grandes van por partes y se reanudan si Safari las corta
+env.fetch = createResumableFetch(self.fetch.bind(self), (file, loaded, total) => track(file, loaded, total));
+
+function track(file, fileLoaded, fileTotal) {
+  const prev = files.get(file);
+  // Nunca retroceder: la lectura final del archivo ya armado vuelve a contar desde 0
+  if (prev && prev.total === fileTotal && fileLoaded < prev.loaded) return;
+  files.set(file, { loaded: fileLoaded, total: fileTotal });
   let loaded = 0, total = 0;
   for (const f of files.values()) { loaded += f.loaded; total += f.total; }
   const progress = total ? Math.min(99, Math.round((loaded / total) * 100)) : 0;
@@ -37,6 +46,10 @@ function reportProgress(p) {
   if (progress === lastProgress) return;
   lastProgress = progress;
   self.postMessage({ type: 'progress', data: { progress, loadedMB: Math.round(loaded / 1e6), totalMB: Math.round(total / 1e6) } });
+}
+
+function isNetworkError(err) {
+  return err?.name === 'TypeError' || /fetch|load failed|network|parte incompleta|range no soportado|aborted|HTTP 5\d\d/i.test(err?.message || '');
 }
 
 async function load(modelId, device, dtype) {
@@ -68,10 +81,17 @@ self.onmessage = async (e) => {
           self.postMessage({ type: 'loading', data: { modelId, device, dtype } });
           generator = await load(modelId, device, dtype);
           self.postMessage({ type: 'ready', data: { modelId, device, dtype } });
+          clearModelParts(); // el modelo ya quedó completo en transformers-cache
           return;
         } catch (err) {
           lastErr = err;
           console.warn(`🧠 Worker: falló ${modelId} [${device}/${dtype}]:`, err.message);
+          // Un corte de red (p. ej. la app pasó a segundo plano) no es culpa del modelo:
+          // no se salta a otro; se avisa para reanudar la misma descarga al volver.
+          if (isNetworkError(err)) {
+            self.postMessage({ type: 'error', data: { message: err.message, context: 'init', retryable: true } });
+            return;
+          }
         }
       }
       throw lastErr || new Error('Sin modelos disponibles');

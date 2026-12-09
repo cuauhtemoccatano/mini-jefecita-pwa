@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SmolLM2 se retiró: casi no habla español.
 
 ### IA
+- La descarga del modelo ya no se pierde si la app pasa a segundo plano: se baja en partes de 8 MB guardadas en el dispositivo y, al volver o recuperar la red, continúa donde iba. Un corte de red ya no hace que se cambie a otro modelo.
 - Modelo nuevo por defecto en iPhone, iPad y Mac con WebGPU: Qwen 3.5 0.8B (≈ 600 MB). En pruebas lado a lado (Qwen 2.5 0.5B, Qwen3 0.6B, Qwen 3.5 0.8B y Llama 3.2 1B) fue el de mejor español y carga más rápido que Llama.
 - Qwen 2.5 0.5B queda como respaldo y para equipos sin WebGPU. Llama 3.2 1B, solo si se elige a mano.
 - Se desactiva el "modo pensar" de Qwen 3.x (`enable_thinking: false`).
