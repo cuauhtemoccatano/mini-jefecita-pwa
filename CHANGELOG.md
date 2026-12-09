@@ -21,7 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Correcciones
 - Ya no se muestran valores inventados (85 % de energía, 7 días de racha, HRV 52).
-- SmolLM2 se retiró: casi no habla español. El nivel "Esencial" ahora usa Qwen 2.5.
+- SmolLM2 se retiró: casi no habla español.
+
+### IA
+- Modelo nuevo por defecto en iPhone, iPad y Mac con WebGPU: Qwen 3.5 0.8B (≈ 600 MB). En pruebas lado a lado (Qwen 2.5 0.5B, Qwen3 0.6B, Qwen 3.5 0.8B y Llama 3.2 1B) fue el de mejor español y carga más rápido que Llama.
+- Qwen 2.5 0.5B queda como respaldo y para equipos sin WebGPU. Llama 3.2 1B, solo si se elige a mano.
+- Se desactiva el "modo pensar" de Qwen 3.x (`enable_thinking: false`).
+- La frase de Inicio usa ejemplos y decodificación sin azar, y se descarta si trae cifras, emojis o palabras raras.
 
 ## [4.2.2] - 2026-12-09
 ### Fixed

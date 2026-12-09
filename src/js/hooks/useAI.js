@@ -19,7 +19,7 @@ export function useAI() {
   const initAI = useStore((s) => s.initAI);
 
   const generate = useCallback(async (userMessage, onChunk, onComplete, options = {}) => {
-    const { saveToHistory = false, useHistory = true, useMemory = true } = options;
+    const { saveToHistory = false, useHistory = true, useMemory = true, settings } = options;
     const store = useStore.getState();
     const { userData } = store;
 
@@ -83,7 +83,7 @@ export function useAI() {
       };
 
       worker.addEventListener('message', handler);
-      worker.postMessage({ type: 'generate', data: { messages } });
+      worker.postMessage({ type: 'generate', data: { messages, settings } });
     });
   }, [worker]);
 

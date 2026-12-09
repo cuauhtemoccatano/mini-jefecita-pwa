@@ -5,24 +5,29 @@
  * Reglas (medidas en navegador, dic 2026):
  *  · iPadOS se anuncia como "Macintosh" en Safari: se distingue por maxTouchPoints.
  *  · WebGPU existe en Safari 26 (iOS, iPadOS y macOS). Sin WebGPU se usa WASM.
+ *  · Qwen 3.5 0.8B: el mejor español de los probados (dic 2026), q4f16 ≈ 585 MB y
+ *    q4 ≈ 650 MB, ambos con texto correcto. Se usa en todo dispositivo con WebGPU.
+ *    Necesita enable_thinking: false (lo pasa ai_worker.js).
  *  · Llama 1B: q4f16 si el adaptador soporta `shader-f16` (1.1 GB), si no q4 (1.7 GB).
- *  · Qwen 0.5B: SIEMPRE q4 (786 MB). En q4f16 genera texto sin sentido.
- *  · SmolLM2 135M se retiró en 4.3.0: casi no habla español.
- *  · En iPhone nunca más de ~0.5B parámetros (memoria del proceso de Safari).
- *  · Mac e iPad con WebGPU: Llama 1B (mejor español); Qwen 0.5B como respaldo.
+ *    Responde bien pero en listas y es más lento; solo si se elige a mano (Mac, iPad).
+ *  · Qwen 2.5 0.5B: SIEMPRE q4 (786 MB); en q4f16 genera texto sin sentido. Respaldo
+ *    y opción sin WebGPU (WASM).
+ *  · SmolLM2 135M y Qwen3 0.6B se descartaron: español pobre.
+ *  · En iPhone nunca Llama 1B (memoria del proceso de Safari).
  */
 
 export const MODELS = {
   LLAMA_1B: { id: 'onnx-community/Llama-3.2-1B-Instruct-ONNX', label: 'Llama 3.2 1B', f16Safe: true },
   QWEN_05B: { id: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen 2.5 0.5B', f16Safe: false },
+  QWEN35_08B: { id: 'onnx-community/Qwen3.5-0.8B-ONNX', label: 'Qwen 3.5 0.8B', f16Safe: true },
 };
 
 // Nivel elegido manualmente en Ajustes -> modelo
 const LEVEL_MODELS = {
   ULTRA: MODELS.LLAMA_1B,
-  PRO: MODELS.QWEN_05B,
-  AVANZADO: MODELS.QWEN_05B,
-  ESENCIAL: MODELS.QWEN_05B, // SmolLM2 se retiró: casi no habla español
+  PRO: MODELS.QWEN35_08B,
+  AVANZADO: MODELS.QWEN35_08B,
+  ESENCIAL: MODELS.QWEN35_08B, // SmolLM2 se retiró: casi no habla español
 };
 
 export function detectDeviceType(ua = '', maxTouchPoints = 0) {
@@ -56,14 +61,15 @@ export function pickProfile({ deviceType, level = 'AUTO', webgpu = false, f16 = 
   if (level && level !== 'AUTO' && LEVEL_MODELS[level]) {
     let chosen = LEVEL_MODELS[level];
     // Protección de memoria: el 1B no cabe con holgura en un teléfono
-    if (small && chosen === MODELS.LLAMA_1B) chosen = MODELS.QWEN_05B;
+    if (small && chosen === MODELS.LLAMA_1B) chosen = MODELS.QWEN35_08B;
+    // Sin WebGPU, Qwen 3.5 en CPU es demasiado lento: se usa el 0.5B
+    if (!webgpu && chosen !== MODELS.LLAMA_1B) chosen = MODELS.QWEN_05B;
     order = [chosen, MODELS.QWEN_05B];
-  } else if ((deviceType === 'mac' || deviceType === 'desktop' || deviceType === 'ipad') && webgpu) {
-    // iPad con WebGPU (iPadOS 26) tiene 8 GB o más en los modelos recientes; si Safari
-    // se cierra al cargar, la protección de useStore baja a Qwen en el siguiente intento.
-    order = [MODELS.LLAMA_1B, MODELS.QWEN_05B];
+  } else if (webgpu) {
+    // Cualquier dispositivo con WebGPU (Safari 26 en iPhone, iPad y Mac). Si Safari se
+    // cierra al cargar, la protección de useStore baja a Qwen 2.5 en el siguiente intento.
+    order = [MODELS.QWEN35_08B, MODELS.QWEN_05B];
   } else {
-    // iPhone, o iPad/Mac sin WebGPU
     order = [MODELS.QWEN_05B];
   }
 

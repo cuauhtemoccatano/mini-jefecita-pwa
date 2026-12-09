@@ -96,13 +96,16 @@ self.onmessage = async (e) => {
 
       try {
         // Con un arreglo de mensajes, Transformers.js aplica la plantilla de chat
-        // propia de cada modelo (Llama, Qwen o SmolLM): no se arma el prompt a mano.
+        // propia de cada modelo (Llama o Qwen): no se arma el prompt a mano.
         await generator(messages, {
           max_new_tokens: 256,
           do_sample: true,
           temperature: 0.7,
           top_p: 0.9,
           repetition_penalty: 1.1,
+          // Qwen 3.x piensa en voz alta (<think>) si no se le pide lo contrario;
+          // las plantillas de otros modelos ignoran esta variable.
+          tokenizer_encode_kwargs: { enable_thinking: false },
           ...settings,
           streamer,
         });

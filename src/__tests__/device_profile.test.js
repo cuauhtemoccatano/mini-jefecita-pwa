@@ -17,45 +17,45 @@ describe('detectDeviceType', () => {
 });
 
 describe('pickProfile (AUTO)', () => {
-  it('Mac con WebGPU y f16 → Llama 1B q4f16, con Qwen de respaldo', () => {
-    const p = pickProfile({ deviceType: 'mac', webgpu: true, f16: true });
-    expect(p).toMatchObject({ modelId: MODELS.LLAMA_1B.id, device: 'webgpu', dtype: 'q4f16' });
-    expect(p.candidates.map((c) => c.modelId)).toEqual([MODELS.LLAMA_1B.id, MODELS.QWEN_05B.id]);
+  const Q35 = MODELS.QWEN35_08B.id;
+  const Q25 = MODELS.QWEN_05B.id;
+
+  it('con WebGPU y f16 → Qwen 3.5 0.8B q4f16 en iPhone, iPad y Mac, con Qwen 2.5 de respaldo', () => {
+    for (const deviceType of ['iphone', 'ipad', 'mac']) {
+      const p = pickProfile({ deviceType, webgpu: true, f16: true });
+      expect(p).toMatchObject({ modelId: Q35, device: 'webgpu', dtype: 'q4f16' });
+      expect(p.candidates.map((c) => c.modelId)).toEqual([Q35, Q25]);
+    }
   });
 
-  it('Mac sin f16 → Llama en q4', () => {
-    expect(pickProfile({ deviceType: 'mac', webgpu: true, f16: false }).dtype).toBe('q4');
+  it('sin f16 → Qwen 3.5 en q4', () => {
+    expect(pickProfile({ deviceType: 'iphone', webgpu: true, f16: false })).toMatchObject({ modelId: Q35, dtype: 'q4' });
   });
 
-  it('Mac sin WebGPU → Qwen 0.5B en WASM', () => {
-    expect(pickProfile({ deviceType: 'mac', webgpu: false })).toMatchObject({ modelId: MODELS.QWEN_05B.id, device: 'wasm' });
+  it('sin WebGPU → Qwen 2.5 0.5B en WASM', () => {
+    for (const deviceType of ['iphone', 'ipad', 'mac']) {
+      expect(pickProfile({ deviceType, webgpu: false })).toMatchObject({ modelId: Q25, device: 'wasm' });
+    }
   });
 
-  it('iPad con WebGPU → Llama 1B con Qwen de respaldo; sin WebGPU → Qwen', () => {
-    expect(pickProfile({ deviceType: 'ipad', webgpu: true, f16: true }).candidates.map((c) => c.modelId))
-      .toEqual([MODELS.LLAMA_1B.id, MODELS.QWEN_05B.id]);
-    expect(pickProfile({ deviceType: 'ipad', webgpu: false }).modelId).toBe(MODELS.QWEN_05B.id);
-  });
-
-  it('iPhone → siempre Qwen 0.5B', () => {
-    expect(pickProfile({ deviceType: 'iphone', webgpu: true, f16: true }).modelId).toBe(MODELS.QWEN_05B.id);
-    expect(pickProfile({ deviceType: 'iphone', webgpu: false }).modelId).toBe(MODELS.QWEN_05B.id);
-  });
-
-  it('Qwen nunca usa q4f16 (genera texto sin sentido)', () => {
+  it('Qwen 2.5 nunca usa q4f16 (genera texto sin sentido)', () => {
     for (const deviceType of ['iphone', 'ipad', 'mac']) {
       for (const p of pickProfile({ deviceType, webgpu: true, f16: true }).candidates) {
-        if (p.modelId === MODELS.QWEN_05B.id) expect(p.dtype).toBe('q4');
+        if (p.modelId === Q25) expect(p.dtype).toBe('q4');
       }
     }
   });
 });
 
 describe('pickProfile (manual)', () => {
-  it('ULTRA en iPhone baja a Qwen 0.5B para no agotar memoria', () => {
-    expect(pickProfile({ deviceType: 'iphone', level: 'ULTRA', webgpu: true }).modelId).toBe(MODELS.QWEN_05B.id);
+  it('ULTRA en Mac → Llama 1B; en iPhone baja a Qwen 3.5 para no agotar memoria', () => {
+    expect(pickProfile({ deviceType: 'mac', level: 'ULTRA', webgpu: true, f16: true }).modelId).toBe(MODELS.LLAMA_1B.id);
+    expect(pickProfile({ deviceType: 'iphone', level: 'ULTRA', webgpu: true }).modelId).toBe(MODELS.QWEN35_08B.id);
   });
-  it('ESENCIAL (nivel retirado) cae en Qwen, nunca en SmolLM2', () => {
-    expect(pickProfile({ deviceType: 'mac', level: 'ESENCIAL', webgpu: true }).modelId).toBe(MODELS.QWEN_05B.id);
+  it('ESENCIAL (nivel retirado) cae en Qwen 3.5, nunca en SmolLM2', () => {
+    expect(pickProfile({ deviceType: 'mac', level: 'ESENCIAL', webgpu: true }).modelId).toBe(MODELS.QWEN35_08B.id);
+  });
+  it('PRO sin WebGPU usa Qwen 2.5 en WASM', () => {
+    expect(pickProfile({ deviceType: 'iphone', level: 'PRO', webgpu: false })).toMatchObject({ modelId: MODELS.QWEN_05B.id, device: 'wasm' });
   });
 });

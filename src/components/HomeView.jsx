@@ -29,12 +29,18 @@ function useCompanionNote() {
   useEffect(() => {
     if (cached || noteInFlight || !isReady || !canSpeakOnHome(model)) return;
     noteInFlight = true;
-    const body = hasData && healthData.steps ? ` Hoy lleva ${healthData.steps} pasos.` : '';
-    const prompt = `Escribe una sola frase breve y cálida (máximo 20 palabras) para ${name}, en español de México y tuteando. Es de ${part}.${body} Responde solo con la frase, sin comillas.`;
+    const examples = {
+      mañana: ['Buenos días. Hoy ve paso a paso, sin prisa.', 'Empieza el día con calma; aquí estoy contigo.'],
+      tarde: ['¿Cómo va tu tarde? Tómate un respiro si lo necesitas.', 'Vas bien. Lo que falta puede esperar un momento.'],
+      noche: ['Ya hiciste suficiente por hoy. Descansa.', 'Que tengas una noche tranquila. Mañana seguimos.'],
+    }[part];
+    const prompt = `Escribe un saludo breve y cálido para ${name}. Es de ${part}. Usa español sencillo y tutea. Máximo 15 palabras. Sin números, sin emojis, sin comillas.\nEjemplos:\n- ${examples[0]}\n- ${examples[1]}\nTu saludo:`;
     generate(prompt, () => {}, (final) => {
       noteInFlight = false;
-      setUserData({ dailyNote: { day, part, text: cleanCompanionLine(final) } });
-    }, { saveToHistory: false, useHistory: false, useMemory: false });
+      const text = cleanCompanionLine(final);
+      if (!text) console.info('MQA: frase del modelo descartada:', final);
+      setUserData({ dailyNote: { day, part, text } });
+    }, { saveToHistory: false, useHistory: false, useMemory: false, settings: { do_sample: false, max_new_tokens: 48 } });
   }, [isReady, cached]);
 
   return cached?.text || authoredLine();

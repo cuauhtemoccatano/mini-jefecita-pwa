@@ -20,8 +20,8 @@ const AURAS = [
 
 const BRAINS = [
   { id: 'AUTO', label: 'Automática', hint: 'Elige el mejor modelo para este dispositivo. Recomendado.' },
-  { id: 'ULTRA', label: 'Más capaz · Llama 3.2 1B', hint: 'Mejores respuestas. Para Mac y iPad.' },
-  { id: 'PRO', label: 'Más ligera · Qwen 2.5 0.5B', hint: 'Carga más rápido y usa menos memoria. Para iPhone.' },
+  { id: 'PRO', label: 'Qwen 3.5 0.8B', hint: 'La que mejor habla español. Funciona en iPhone, iPad y Mac.' },
+  { id: 'ULTRA', label: 'Llama 3.2 1B', hint: 'Más grande y más lenta. Solo para Mac y iPad.' },
 ];
 
 function Section({ title, children, note }) {

@@ -65,6 +65,7 @@ export function cleanCompanionLine(raw) {
   let text = raw
     .replace(/<[^>]*>/g, ' ')
     .replace(/[*_#`>]/g, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
     .replace(/^["'«“\s-]+|["'»”\s]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -74,7 +75,7 @@ export function cleanCompanionLine(raw) {
   if (sentences && sentences.length) text = sentences.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim();
 
   if (text.length < 12 || text.length > 160) return null;
-  if (/\d{3,}|https?:|\bHRV\b|\bms\b/i.test(text)) return null; // sin cifras técnicas
+  if (/\d|%|https?:|\bHRV\b|\bms\b/i.test(text)) return null; // sin cifras
 
   const words = text.split(/\s+/);
   if (words.length < 3) return null;
