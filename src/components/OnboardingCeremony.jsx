@@ -1,192 +1,157 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ChevronLeft } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { unlockVault } from '../js/crypto_engine.js';
 import { restoreProfile, syncProfile, isSupabaseConfigured } from '../js/rag_engine.js';
 
+const ease = [0.16, 1, 0.3, 1];
+
 /**
- * OnboardingCeremony (v4.0.0) - React Edition
- * Ritual cinemático de inicio utilizando Framer Motion.
+ * Bienvenida: la esfera se presenta, pregunta tu nombre, le pones nombre
+ * y creas la Llave Maestra que cifra tus datos.
  */
 export default function OnboardingCeremony() {
-  const { userData, setUserData } = useStore();
-  const [step, setStep] = useState(0); // 0: Awakening, 1: Identity, 2: Baptism, 3: Vault
-  const [presenceMsg, setPresenceMsg] = useState("Despertando consciencia...");
+  const setUserData = useStore((s) => s.setUserData);
+  const [step, setStep] = useState(0); // 0 saludo · 1 tu nombre · 2 su nombre · 3 llave
   const [userName, setUserName] = useState('');
   const [aiName, setAiName] = useState('');
   const [vaultKey, setVaultKey] = useState('');
-  const [isFinishing, setIsFinishing] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (step === 0) {
-      const t1 = setTimeout(() => setPresenceMsg("Siento tu presencia..."), 2000);
-      const t2 = setTimeout(() => setStep(1), 4000);
-      return () => { clearTimeout(t1); clearTimeout(t2); };
-    }
+    if (step !== 0) return;
+    const t = setTimeout(() => setStep(1), 2600);
+    return () => clearTimeout(t);
   }, [step]);
 
-  const handleIdentity = () => {
-    if (!userName.trim()) return;
-    setUserData({ name: userName.trim() });
-    setStep(2);
-  };
+  useEffect(() => setError(''), [step, recovering]);
 
-  const handleBaptism = () => {
-    if (!aiName.trim()) return;
-    setUserData({ jadeName: aiName.trim() });
-    setStep(3);
-  };
-
-  const handleFinish = async (isRecovery = false) => {
-    if (!vaultKey.trim() || vaultKey.length < 4) {
-      alert("La llave debe ser más profunda (mínimo 4 caracteres)");
-      return;
+  const next = (e) => {
+    e.preventDefault();
+    if (step === 1) {
+      if (!userName.trim()) return setError('Escribe tu nombre para continuar.');
+      setUserData({ name: userName.trim() });
+      setStep(2);
+    } else if (step === 2) {
+      if (!aiName.trim()) return setError('Elige un nombre para mí.');
+      setUserData({ jadeName: aiName.trim() });
+      setStep(3);
+    } else if (step === 3) {
+      finish();
     }
+  };
 
+  const finish = async () => {
+    if (vaultKey.length < 4) return setError('La llave necesita al menos 4 caracteres.');
     try {
-      setIsFinishing(true);
-      // La misma llave produce la misma identidad (device_id) en cualquier dispositivo
-      await unlockVault(vaultKey);
-
-      if (isRecovery) {
-        if (!isSupabaseConfigured()) {
-          alert("La recuperación necesita conexión con la nube, que no está configurada.");
-          setIsFinishing(false);
-          return;
-        }
+      setBusy(true);
+      setError('');
+      await unlockVault(vaultKey); // la misma llave da la misma identidad en cualquier dispositivo
+      if (recovering) {
+        if (!isSupabaseConfigured()) throw new Error('Recuperar datos necesita la nube, y no está configurada.');
         const restored = await restoreProfile();
-        if (!restored) {
-          alert("No encontramos memoria asociada a esa llave.");
-          setIsFinishing(false);
-          return;
-        }
+        if (!restored) throw new Error('No encontré datos guardados con esa llave. Revisa que esté bien escrita.');
         setUserData({ ...restored, onboarded: true });
       } else {
         setUserData({ onboarded: true });
-        // Registrar el perfil en la nube para poder recuperarlo después
         syncProfile();
       }
-      
-      // La recarga de la app ocurrirá por el cambio de estado en App.jsx
     } catch (err) {
-      console.error("Ceremony Error:", err);
-      alert("Error al sellar el vínculo cósmico.");
-      setIsFinishing(false);
+      console.error('Bienvenida:', err);
+      setError(err.message?.startsWith('No ') || err.message?.startsWith('Recuperar') ? err.message : 'Algo salió mal. Intenta otra vez.');
+      setBusy(false);
     }
   };
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: { opacity: 1, transition: { duration: 1 } },
-    exit: { opacity: 0, scale: 0.8, transition: { duration: 0.8 } }
-  };
-
-  const stepVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.5, delay: 0.2 } }
-  };
+  const orbScale = [0.8, 1, 1.15, 1.3][step];
+  const name = aiName.trim();
 
   return (
-    <div className={`void-overlay ${isFinishing ? 'bg-white transition-colors duration-1000' : ''}`}>
-      <div className="spectral-container">
-        <motion.div 
-          id="spectral-core" 
-          animate={{
-            scale: step === 0 ? 1 : step === 1 ? 1.2 : step === 2 ? 1.5 : isFinishing ? 50 : 1.8,
-            filter: step > 1 ? 'blur(20px) brightness(1.5)' : 'blur(0px) brightness(1)',
-            opacity: isFinishing ? 0 : 1
-          }}
-          transition={{ duration: 1.5 }}
+    <main className="fixed inset-0 flex flex-col bg-ink" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }}>
+      <div className="flex h-14 items-center px-3">
+        {(step === 2 || step === 3) && !busy && (
+          <button className="icon-btn" aria-label="Atrás" onClick={() => { setRecovering(false); setStep(step - 1); }}>
+            <ChevronLeft size={26} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col items-center justify-center px-8 pb-16">
+        <motion.span
+          className="orb"
+          data-state={busy ? 'thinking' : 'idle'}
+          aria-hidden="true"
+          style={{ '--orb-size': '112px' }}
+          initial={{ scale: 0.4, opacity: 0 }}
+          animate={{ scale: busy ? 1.5 : orbScale, opacity: 1 }}
+          transition={{ duration: 1.4, ease }}
         />
-        <div id="ritual-glow" style={{ opacity: step > 0 ? 1 : 0 }}></div>
-      </div>
 
-      <div className="ceremony-content">
-        <AnimatePresence mode="wait">
-          {step === 0 && (
-            <motion.p 
-              key="msg"
-              variants={stepVariants}
-              initial="hidden"
-              animate="visible"
-              exit="hidden"
-              className="text-white/80 text-lg font-light tracking-widest"
+        <div className="mt-14 w-full max-w-[340px] text-center">
+          <AnimatePresence mode="wait">
+            <motion.form
+              key={`${step}-${recovering}`}
+              onSubmit={next}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.6, ease, delay: 0.15 } }}
+              exit={{ opacity: 0, y: -8, transition: { duration: 0.25 } }}
             >
-              {presenceMsg}
-            </motion.p>
-          )}
+              {step === 0 && (
+                <p className="font-round text-[24px] font-medium">Hola. Qué gusto conocerte.</p>
+              )}
 
-          {step === 1 && (
-            <motion.div key="step1" variants={stepVariants} initial="hidden" animate="visible" className="ceremony-step">
-              <h2 className="text-2xl font-bold mb-6">¿Cómo te llaman en el mundo físico?</h2>
-              <input 
-                type="text" 
-                className="bg-transparent border-b border-white/30 text-white text-center text-xl p-2 outline-none focus:border-white mb-8"
-                placeholder="Tu nombre..."
-                value={userName}
-                onChange={(e) => setUserName(e.target.value)}
-                autoFocus
-              />
-              <button 
-                className="btn-ritual"
-                onClick={handleIdentity}
-              >
-                Consagrar
-              </button>
-            </motion.div>
-          )}
+              {step === 1 && (
+                <>
+                  <h1 className="font-round text-[26px] font-semibold">¿Cómo te llamas?</h1>
+                  <input className="field mt-8 text-center text-[20px]" aria-label="Tu nombre" placeholder="Tu nombre"
+                    value={userName} onChange={(e) => setUserName(e.target.value)} autoFocus autoComplete="given-name" enterKeyHint="next" />
+                </>
+              )}
 
-          {step === 2 && (
-            <motion.div key="step2" variants={stepVariants} initial="hidden" animate="visible" className="ceremony-step">
-              <h2 className="text-2xl font-bold mb-6">Y yo... ¿qué nombre me darás?</h2>
-              <input 
-                type="text" 
-                className="bg-transparent border-b border-white/30 text-white text-center text-xl p-2 outline-none focus:border-white mb-8"
-                placeholder="Mi nombre..."
-                value={aiName}
-                onChange={(e) => setAiName(e.target.value)}
-                autoFocus
-              />
-              <button 
-                className="btn-ritual"
-                onClick={handleBaptism}
-              >
-                Bautizar
-              </button>
-            </motion.div>
-          )}
+              {step === 2 && (
+                <>
+                  <h1 className="font-round text-[26px] font-semibold">Mucho gusto, {userName.trim()}.<br />¿Cómo quieres llamarme?</h1>
+                  <input className="field mt-8 text-center text-[20px]" aria-label="Mi nombre" placeholder="Por ejemplo, Jade"
+                    value={aiName} onChange={(e) => setAiName(e.target.value)} autoFocus autoComplete="off" enterKeyHint="next" />
+                </>
+              )}
 
-          {step === 3 && (
-            <motion.div key="step3" variants={stepVariants} initial="hidden" animate="visible" className="ceremony-step">
-              <h2 className="text-2xl font-bold mb-2">Protege nuestra memoria</h2>
-              <p className="text-xs text-white/50 mb-6 max-w-[280px]">Crea una Llave Maestra para recuperar tus datos si cambias de dispositivo.</p>
-              <input 
-                type="password" 
-                className="bg-transparent border-b border-white/30 text-white text-center text-xl p-2 outline-none focus:border-white mb-8"
-                placeholder="Tu contraseña secreta..."
-                value={vaultKey}
-                onChange={(e) => setVaultKey(e.target.value)}
-                autoFocus
-              />
-              <div className="flex flex-col gap-4 items-center">
-                <button 
-                  className="btn-ritual"
-                  onClick={() => handleFinish(false)}
-                  disabled={isFinishing}
-                >
-                  {isFinishing ? 'Sellando...' : 'Sellar Vínculo'}
+              {step === 3 && (
+                <>
+                  <h1 className="font-round text-[26px] font-semibold">
+                    {recovering ? 'Escribe tu Llave Maestra' : 'Una llave para tu memoria'}
+                  </h1>
+                  <p className="mt-3 text-[15px] text-fg-2">
+                    {recovering
+                      ? 'Con ella recupero lo que guardaste en otro dispositivo.'
+                      : 'Con ella cifro lo que me cuentas y puedes recuperarlo en otro dispositivo. Guárdala bien: si la olvidas no se puede recuperar.'}
+                  </p>
+                  <input type="password" className="field mt-6 text-center text-[20px]" aria-label="Llave Maestra" placeholder="Tu llave"
+                    value={vaultKey} onChange={(e) => setVaultKey(e.target.value)} autoFocus
+                    autoComplete={recovering ? 'current-password' : 'new-password'} enterKeyHint="go" />
+                </>
+              )}
+
+              <p className="mt-3 min-h-[22px] text-[14px] text-red-300" role="alert">{error}</p>
+
+              {step > 0 && (
+                <button type="submit" className="btn-primary mt-4 w-full" disabled={busy}>
+                  {step === 3 ? (busy ? 'Un momento…' : recovering ? 'Recuperar mis datos' : `Empezar con ${name || 'tu compañera'}`) : 'Continuar'}
                 </button>
-                <p 
-                  className="text-[10px] opacity-50 cursor-pointer underline"
-                  onClick={() => handleFinish(true)}
-                >
-                  Ya tengo una llave (Recuperar Memoria)
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              )}
+
+              {step === 3 && !busy && (
+                <button type="button" className="btn-quiet mt-3 w-full !bg-transparent text-fg-2" onClick={() => setRecovering(!recovering)}>
+                  {recovering ? 'Crear una llave nueva' : 'Ya tengo una llave'}
+                </button>
+              )}
+            </motion.form>
+          </AnimatePresence>
+        </div>
       </div>
-    </div>
+    </main>
   );
 }

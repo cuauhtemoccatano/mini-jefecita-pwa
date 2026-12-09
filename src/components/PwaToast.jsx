@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { Sparkles } from 'lucide-react';
+import { X } from 'lucide-react';
 
 /**
  * PwaToast (v4.0.0) - React Edition
@@ -13,7 +13,7 @@ export default function PwaToast() {
     updateServiceWorker,
   } = useRegisterSW({
     onRegistered(r) {
-      console.log('✨ MQA: PWA Guardián activo.');
+      
       if (r) {
         // Forzar chequeo cada hora
         setInterval(() => {
@@ -79,57 +79,40 @@ export default function PwaToast() {
   const showNotes = (needRefresh || justUpdated) && changelog;
 
   return (
-    <div className="fixed right-4 left-4 md:right-6 md:left-auto bottom-24 md:bottom-24 z-[6000] md:w-[400px] animate-in fade-in slide-in-from-bottom-10 duration-500">
-      <div className="bg-neutral-900/85 backdrop-blur-[30px] border border-white/15 rounded-[28px] p-6 shadow-[0_30px_60px_rgba(0,0,0,0.5),0_0_20px_var(--aura-glow)] overflow-hidden">
-        <div className="flex items-center gap-4">
-          <Sparkles className="text-primary animate-[spin_3s_linear_infinite]" size={22} />
-          <div className="flex-1 flex flex-col">
-            <span className="text-[15px] font-bold text-white">
-              {needRefresh ? 'Actualización disponible' : justUpdated ? 'App actualizada' : 'Lista para uso offline'}
-            </span>
-            {showNotes && (
-              <span className="text-xs text-primary font-semibold opacity-80">
-                v{changelog.version}
-              </span>
-            )}
+    <div
+      className="enter fixed inset-x-3 z-30 md:left-auto md:right-6 md:w-[380px]"
+      style={{ bottom: 'calc(var(--safe-bottom) + var(--tabbar-h) + 12px)' }}
+      role="status"
+    >
+      <div className="rounded-[22px] bg-high p-4 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1 pt-1">
+            <p className="text-[16px] font-semibold">
+              {needRefresh ? 'Hay una versión nueva' : justUpdated ? `Se actualizó a la versión ${__APP_VERSION__}` : 'Lista para usarse sin internet'}
+            </p>
           </div>
-          <button 
-            onClick={close} 
-            className="text-neutral-400 text-2xl p-1 leading-none hover:text-white transition-colors"
-          >
-            &times;
+          <button onClick={close} className="icon-btn -m-1" aria-label="Cerrar aviso">
+            <X size={20} />
           </button>
         </div>
 
-        {showNotes && (
-          <div className="mt-5 pt-4 border-t border-white/10 animate-in fade-in slide-in-from-top-2">
-            <p className="text-[11px] uppercase tracking-widest text-neutral-400 mb-3 font-bold">Novedades</p>
-            <ul className="flex flex-col gap-2">
-              {changelog.notes.map((note, i) => (
-                <li key={i} className="text-sm leading-tight text-white/80 relative pl-[18px] before:content-['✦'] before:absolute before:left-0 before:text-primary before:text-[10px]">
-                  {note}
-                </li>
-              ))}
-            </ul>
-          </div>
+        {showNotes && changelog.notes?.length > 0 && (
+          <ul className="mt-2 space-y-1.5">
+            {changelog.notes.map((note, i) => (
+              <li key={i} className="flex gap-2 text-[14px] leading-snug text-fg-2">
+                <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                <span>{note}</span>
+              </li>
+            ))}
+          </ul>
         )}
 
-        <div className="mt-6 flex gap-3">
-          {needRefresh && (
-            <button 
-              onClick={() => updateServiceWorker(true)}
-              className="flex-1 bg-primary text-black py-3 rounded-2xl font-bold text-sm shadow-[0_4px_15px_var(--aura-glow)] active:scale-95 transition-all hover:brightness-110"
-            >
-              Actualizar ahora
-            </button>
-          )}
-          <button 
-            onClick={close}
-            className="flex-1 bg-white/5 text-white border border-white/10 py-3 rounded-2xl font-semibold text-sm hover:bg-white/10 transition-colors"
-          >
-            {needRefresh ? 'Más tarde' : 'Entendido'}
-          </button>
-        </div>
+        {needRefresh && (
+          <div className="mt-4 flex gap-2">
+            <button onClick={() => updateServiceWorker(true)} className="btn-primary !min-h-11 flex-1">Actualizar</button>
+            <button onClick={close} className="btn-quiet flex-1">Más tarde</button>
+          </div>
+        )}
       </div>
     </div>
   );

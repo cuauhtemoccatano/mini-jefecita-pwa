@@ -4,6 +4,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.0 — 2026-12-09
+
+### Diseño
+- Sistema visual nuevo ("Presencia"): fondo de noche, un solo acento (el color del aura) y la esfera del onboarding como presencia de la IA en toda la app.
+- Se retiró `style.css` (1,883 líneas). Su `* { margin:0; padding:0 }` sin capa anulaba todos los espaciados de Tailwind.
+- Tipografía del sistema (SF Pro y SF Pro Rounded); ya no se descarga Outfit de Google Fonts.
+- iPad: riel lateral con etiquetas y encabezado arriba (antes quedaba fuera de la pantalla). Mac: barra lateral.
+- iPhone: `viewport-fit=cover` y áreas seguras; el zoom ya no está bloqueado.
+- Inicio: frase de la IA validada y guardada por momento del día (con frases propias de respaldo), lista "Para hoy" y datos de salud solo si llegaron de verdad.
+- Calma: respiración guiada 4 s / 6 s en lugar del icosaedro de three.js (se quitó la dependencia).
+- Salud: racha por días distintos, semana visible y tiempos rápidos.
+- Avisos: casillas y borrar de 44 px, deshacer al borrar, pendientes y hechos separados.
+- Diario, Conversar, Ajustes (hoja inferior) y bienvenida rediseñados, con textos en español sencillo.
+- Se quitaron el botón flotante y el "Comando Neuronal" (duplicaban Conversar).
+
+### Correcciones
+- Ya no se muestran valores inventados (85 % de energía, 7 días de racha, HRV 52).
+- SmolLM2 se retiró: casi no habla español.
+
+### Salud y calendario del iPhone
+- Nuevo camino para que un Atajo de iPhone mande Salud y Calendario: POST a la tabla `phone_sync` de Supabase (RLS por x-device-id); la app los recoge al abrirse y los borra. El camino por URL no llegaba a la app instalada (iOS 17+ separa sus datos de Safari).
+- Inicio muestra el próximo evento del día y el chat conoce tu agenda de hoy.
+- Ajustes trae la guía y los datos para armar el Atajo.
+- Requiere ejecutar `supabase/migrations/20261209_phone_sync.sql`.
+
+### IA
+- El chat recuerda: guarda en el dispositivo "lo que sé de ti" (al decir "recuerda que…" o aprendiéndolo de la conversación, con un filtro que descarta datos que no salieron de tus palabras). Se puede ver, agregar y borrar en Ajustes. Con Llave Maestra se respalda cifrado.
+- Cinco modelos para elegir en Ajustes: Qwen 3.5 0.8B, LFM2 1.2B, Gemma 3 1B, Llama 3.2 1B y Qwen 2.5 0.5B. Cada uno muestra su tamaño, si ya está descargado y si cabe en el dispositivo.
+- "Automática" decide con el tipo de dispositivo, la memoria (donde el navegador la expone), los límites de la GPU, el espacio libre y la velocidad medida en el propio dispositivo. iPhone: Qwen 3.5 0.8B; iPad y Mac: Gemma 3 1B. Un modelo lento o que cerró la app se evita después.
+- La descarga del modelo ya no se pierde si la app pasa a segundo plano: se baja en partes de 8 MB guardadas en el dispositivo y, al volver o recuperar la red, continúa donde iba. Un corte de red ya no hace que se cambie a otro modelo.
+- Modelo nuevo por defecto en iPhone, iPad y Mac con WebGPU: Qwen 3.5 0.8B (≈ 600 MB). En pruebas lado a lado (Qwen 2.5 0.5B, Qwen3 0.6B, Qwen 3.5 0.8B y Llama 3.2 1B) fue el de mejor español y carga más rápido que Llama.
+- Qwen 2.5 0.5B queda como respaldo y para equipos sin WebGPU. Llama 3.2 1B, solo si se elige a mano.
+- Se desactiva el "modo pensar" de Qwen 3.x (`enable_thinking: false`).
+- La frase de Inicio usa ejemplos y decodificación sin azar, y se descarta si trae cifras, emojis o palabras raras.
+
 ## [4.2.2] - 2026-12-09
 ### Fixed
 - **Actualizaciones en Safari/PWA:** `index.html` ya no se precachea; la navegación va red-primero (con copia offline). Antes Safari abría siempre el HTML viejo y por tanto el bundle viejo.

@@ -2,43 +2,36 @@ import { useMemo } from 'react';
 import { useStore } from '../store/useStore';
 
 /**
- * Hook de Sincronización Vital
- * Procesa tendencias biométricas y genera sugerencias proactivas de bienestar
+ * Sugerencia de bienestar a partir de los datos que llegan de Atajos de Apple.
+ * Sin datos reales (healthData.syncedAt vacío) no se sugiere nada.
  */
 export function useHealth() {
-  const { healthData } = useStore();
+  const healthData = useStore((s) => s.healthData);
 
   const trend = useMemo(() => {
-    const { steps = 0, hrv = 60 } = healthData || {};
-    
-    // Escenario 1: Tensión / Estrés
-    if (hrv < 45) {
+    if (!healthData?.syncedAt) return null;
+    const { steps = 0, hrv } = healthData;
+
+    if (Number.isFinite(hrv) && hrv < 45) {
       return {
         type: 'stress',
-        title: 'Jade nota tensión',
-        desc: 'Tu HRV es bajo. Un momento en el Portal Zen podría equilibrarte.',
-        actionLabel: 'Ir ahora',
-        view: 'zen'
+        title: 'Tu cuerpo pide una pausa',
+        desc: 'Tu variabilidad cardiaca está baja hoy. Un minuto de respiración ayuda.',
+        actionLabel: 'Respirar',
+        view: 'zen',
       };
     }
-    
-    // Escenario 2: Agotamiento físico
-    if (steps > 10000 && hrv < 55) {
+    if (steps > 10000) {
       return {
         type: 'exhaustion',
-        title: 'Día Productivo',
-        desc: 'Has superado los 10k pasos. Es momento de recargar energías.',
-        actionLabel: 'Relajarme',
-        view: 'zen'
+        title: 'Caminaste mucho hoy',
+        desc: `Llevas ${steps.toLocaleString('es-MX')} pasos. Date un momento para recargar.`,
+        actionLabel: 'Respirar',
+        view: 'zen',
       };
     }
-    
     return null;
   }, [healthData]);
 
-  return { 
-    healthData, 
-    trend,
-    hasActiveDivergence: !!trend 
-  };
+  return { healthData, trend, hasData: !!healthData?.syncedAt };
 }

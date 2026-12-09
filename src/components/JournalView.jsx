@@ -1,122 +1,108 @@
-import React, { useState, useEffect } from 'react';
-import { Lock, BookOpen, Save } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { useAuth } from '../js/hooks/useAuth';
-import { saveMemory } from '../js/rag_engine.js';
+import { saveMemory, isSupabaseConfigured } from '../js/rag_engine.js';
+import { dayKey } from '../js/companion.js';
 
-/**
- * JournalView (v4.1.0) - Neural React Edition
- * Diario secreto con protección biométrica (WebAuthn).
- */
+const KEY = 'mqa_journal_entries';
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
+
+function dayLabel(key) {
+  const today = dayKey();
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (key === today) return 'Hoy';
+  if (key === dayKey(y)) return 'Ayer';
+  const [yy, mm, dd] = key.split('-').map(Number);
+  return new Date(yy, mm - 1, dd).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
 export default function JournalView() {
-  const { isLocked, isAuthenticating, authenticate } = useAuth();
+  const { isLocked, isAuthenticating, authenticate, error } = useAuth();
   const [entries, setEntries] = useState([]);
   const [input, setInput] = useState('');
 
-  useEffect(() => {
-    if (!isLocked) {
-      setEntries(loadStoredEntries());
+  useEffect(() => { if (!isLocked) setEntries(load()); }, [isLocked]);
+
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const e of entries.slice().reverse()) {
+      const k = dayKey(new Date(e.date));
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(e);
     }
-  }, [isLocked]);
+    return [...map.entries()];
+  }, [entries]);
 
-  const loadStoredEntries = () => {
-    try {
-      return JSON.parse(localStorage.getItem('mqa_journal_entries') || '[]');
-    } catch { return []; }
-  };
-
-  const handleSave = async () => {
-    if (!input.trim()) return;
-
-    const entry = { text: input.trim(), date: new Date().toISOString() };
-    const updatedEntries = [...entries, entry];
-    setEntries(updatedEntries);
-    localStorage.setItem('mqa_journal_entries', JSON.stringify(updatedEntries));
+  const save = () => {
+    const text = input.trim();
+    if (!text) return;
+    const entry = { text, date: new Date().toISOString() };
+    const next = [...entries, entry];
+    setEntries(next);
+    localStorage.setItem(KEY, JSON.stringify(next));
     setInput('');
-
-    // Semantic memory sync
-    saveMemory({
-      type: 'journal',
-      content: entry.text,
-      metadata: { date: entry.date }
-    }).catch(() => {});
-
-    if (window.navigator?.vibrate) window.navigator.vibrate(10);
+    saveMemory({ type: 'journal', content: entry.text, metadata: { date: entry.date } }).catch(() => {});
+    window.navigator?.vibrate?.(10);
   };
 
   if (isLocked) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 animate-in fade-in duration-500">
-        <div className="w-20 h-20 rounded-[32px] bg-white/5 backdrop-blur-xl border border-white/10 flex items-center justify-center shadow-2xl">
-          <Lock className="text-primary" size={32} />
+      <div className="view flex min-h-full flex-col items-center justify-center pb-16 text-center">
+        <div className="enter flex h-20 w-20 items-center justify-center rounded-full bg-raised">
+          <Lock size={30} strokeWidth={1.8} className="text-accent" aria-hidden="true" />
         </div>
-        <div className="text-center space-y-2">
-          <h2 className="text-xl font-bold text-white tracking-tight">Diario Bloqueado</h2>
-          <p className="text-xs text-neutral-400 font-medium px-8">Usa FaceID o TouchID para acceder a tus pensamientos.</p>
-        </div>
-        <button 
-          onClick={authenticate}
-          disabled={isAuthenticating}
-          className="bg-primary text-black px-10 py-4 rounded-2xl font-bold shadow-lg hover:brightness-110 transition-all active:scale-95 disabled:opacity-50"
-        >
-          {isAuthenticating ? 'Autenticando...' : 'Desbloquear'}
+        <h2 className="enter mt-6 font-round text-[22px] font-semibold">Tu diario está cerrado</h2>
+        <p className="enter mt-2 max-w-[300px] text-[15px] text-fg-2">
+          Solo tú puedes abrirlo, con Face ID, Touch ID o el código de tu dispositivo.
+        </p>
+        <button onClick={authenticate} disabled={isAuthenticating} className="btn-primary enter mt-8 min-w-[200px]">
+          {isAuthenticating ? 'Esperando…' : 'Abrir diario'}
         </button>
+        {error && (
+          <p className="mt-4 max-w-[300px] text-[14px] text-red-300" role="alert">
+            No se pudo abrir. Intenta otra vez.
+          </p>
+        )}
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-8 animate-in fade-in duration-700">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold text-white flex items-center gap-3">
-          Cámara Secreta <BookOpen className="text-primary" size={24} />
-        </h1>
-        <p className="text-xs text-neutral-400 font-bold uppercase tracking-widest pl-1">Tus trazos de consciencia</p>
-      </header>
-
-      <div className="bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[32px] p-6 shadow-xl relative overflow-hidden group">
-        <textarea 
-          className="w-full bg-transparent text-white text-base leading-relaxed placeholder:text-white/20 outline-none resize-none min-h-[160px] custom-scrollbar"
-          placeholder="¿Qué hay en tu mente hoy?"
+    <div className="view">
+      <div className="enter mt-2 rounded-[22px] bg-raised p-4">
+        <label className="sr-only" htmlFor="journal-input">Escribe en tu diario</label>
+        <textarea
+          id="journal-input"
+          className="min-h-[140px] w-full resize-none bg-transparent text-[17px] leading-relaxed outline-none"
+          placeholder="¿Qué te dejó el día?"
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <div className="flex justify-end pt-2">
-          <button 
-            onClick={handleSave}
-            disabled={!input.trim()}
-            className="flex items-center gap-2 bg-primary/20 hover:bg-primary/30 text-primary px-5 py-3 rounded-2xl font-bold text-sm transition-all active:scale-95 disabled:opacity-30"
-          >
-            <Save size={18} /> Guardar
-          </button>
+        <div className="flex items-center justify-between gap-3 pt-2">
+          <span className="text-[13px] text-fg-3">{isSupabaseConfigured() ? 'Se guarda cifrado con tu Llave Maestra.' : 'Se guarda en este dispositivo.'}</span>
+          <button onClick={save} disabled={!input.trim()} className="btn-primary !min-h-11">Guardar</button>
         </div>
       </div>
 
-      <div className="space-y-6">
-        <h2 className="text-xs font-bold text-neutral-400 uppercase tracking-[0.2em] pl-1">Memorias pasadas</h2>
-        <div className="grid gap-4">
-          {entries.length > 0 ? (
-            entries.slice().reverse().map((e, i) => (
-              <div key={i} className="bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[28px] p-6 space-y-3 hover:bg-white/[0.07] transition-all">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] font-bold text-primary uppercase tracking-widest bg-primary/10 px-3 py-1 rounded-full">
-                    {new Date(e.date).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' })}
-                  </span>
-                  <span className="text-[10px] font-bold text-neutral-400 uppercase">
-                    {new Date(e.date).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-                <p className="text-white/90 text-[15px] leading-relaxed font-medium">
-                  {e.text}
-                </p>
-              </div>
-            ))
-          ) : (
-            <div className="text-center py-12">
-              <p className="text-sm text-neutral-400 font-medium">Tu historia comienza aquí.</p>
-            </div>
-          )}
-        </div>
-      </div>
+      {groups.length ? (
+        groups.map(([key, list]) => (
+          <section key={key}>
+            <h2 className="section-title first-letter:uppercase">{dayLabel(key)}</h2>
+            <ul className="space-y-6 px-1">
+              {list.map((e, i) => (
+                <li key={`${e.date}-${i}`}>
+                  <p className="whitespace-pre-wrap text-[17px] leading-relaxed">{e.text}</p>
+                  <p className="mt-1 text-[13px] text-fg-3">
+                    {new Date(e.date).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
+      ) : (
+        <p className="mt-10 text-center text-[15px] text-fg-2">Tu diario empieza con la primera línea que escribas.</p>
+      )}
     </div>
   );
 }

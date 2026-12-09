@@ -10,3 +10,8 @@ js/config.js
 .code-review-graph/
 memory/git_guide.md
 public/version.json
+
+# impeccable
+.impeccable/
+.impeccable-live.json
+.impeccable-live/

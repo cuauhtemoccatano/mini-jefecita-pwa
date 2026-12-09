@@ -1,122 +1,132 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Volume2, Wind } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
-import * as THREE from 'three';
+
+const INHALE = 4000;
+const EXHALE = 6000; // exhalar más largo que inhalar calma el cuerpo
+const LENGTHS = [1, 3, 5];
 
 /**
- * ZenView (v4.0.0) - React Edition
- * Inmersión 3D minimalista para meditación.
+ * Calma: respiración guiada. La esfera de la compañera crece al inhalar
+ * y se encoge al exhalar (4 s / 6 s, seis respiraciones por minuto).
  */
 export default function ZenView() {
-  const { setView } = useStore();
-  const canvasRef = useRef(null);
-  const [audioCtx, setAudioCtx] = useState(null);
+  const setView = useStore((s) => s.setView);
+  const [stage, setStage] = useState('intro'); // intro | breathing | done
+  const [minutes, setMinutes] = useState(1);
+  const [phase, setPhase] = useState('exhale');
+  const [remaining, setRemaining] = useState(0);
+  const timers = useRef([]);
+
+  const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
+  useEffect(() => clearTimers, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') setView('inicio'); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setView]);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
+    if (stage !== 'breathing') return;
+    const end = Date.now() + minutes * 60000;
+    const tick = setInterval(() => {
+      const left = Math.max(0, end - Date.now());
+      setRemaining(left);
+      if (left === 0) { clearInterval(tick); clearTimers(); setStage('done'); }
+    }, 250);
 
-    const canvas = canvasRef.current;
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-    camera.position.z = 5;
-
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-
-    const mesh = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.5, 0), 
-      new THREE.MeshPhongMaterial({ 
-        color: 0x00C4B4, 
-        transparent: true, 
-        opacity: 0.4,
-        wireframe: true 
-      })
-    );
-    scene.add(mesh);
-    
-    const light = new THREE.PointLight(0xffffff, 1, 100);
-    light.position.set(10, 10, 10);
-    scene.add(light);
-    scene.add(new THREE.AmbientLight(0x404040, 2));
-
-    let frameId;
-    const animate = () => {
-      frameId = requestAnimationFrame(animate);
-      mesh.rotation.x += 0.005;
-      mesh.rotation.y += 0.005;
-      renderer.render(scene, camera);
+    const cycle = () => {
+      setPhase('inhale');
+      timers.current.push(setTimeout(() => {
+        setPhase('exhale');
+        timers.current.push(setTimeout(cycle, EXHALE));
+      }, INHALE));
     };
-    animate();
+    // Un respiro para que la esfera arranque pequeña
+    timers.current.push(setTimeout(cycle, 600));
+    return () => { clearInterval(tick); clearTimers(); };
+  }, [stage, minutes]);
 
-    const handleResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    };
-    window.addEventListener('resize', handleResize);
+  const start = () => { setPhase('exhale'); setRemaining(minutes * 60000); setStage('breathing'); };
+  const close = () => setView('inicio');
 
-    return () => {
-      cancelAnimationFrame(frameId);
-      window.removeEventListener('resize', handleResize);
-      renderer.dispose();
-      scene.clear();
-    };
-  }, []);
-
-  const playCrystal = () => {
-    let ctx = audioCtx;
-    if (!ctx) {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      setAudioCtx(ctx);
-    }
-    if (ctx.state === 'suspended') ctx.resume();
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(440 + Math.random() * 200, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 2);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 2);
-    
-    if (window.navigator?.vibrate) window.navigator.vibrate(5);
-  };
+  const secs = Math.ceil(remaining / 1000);
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  const big = stage === 'breathing' && phase === 'inhale';
 
   return (
-    <div className="fixed inset-0 z-[8000] bg-black flex flex-col items-center justify-center animate-in fade-in duration-1000">
-      <canvas 
-        ref={canvasRef} 
-        className="absolute inset-0 w-full h-full cursor-pointer"
-        onClick={playCrystal}
-      />
-      
-      <div className="relative z-10 flex flex-col items-center gap-12 pointer-events-none">
-        <div className="text-center space-y-4">
-          <h2 className="text-4xl font-extralight text-white tracking-[0.3em] uppercase">Santuario</h2>
-          <p className="text-xs text-primary font-bold tracking-[0.5em] uppercase animate-pulse">Momento de Calma</p>
-        </div>
+    <div className="fixed inset-0 z-50 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Respiración guiada">
+      <div className="ambient" aria-hidden="true" />
+      <div className="relative z-10 flex justify-end px-3" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
+        <button className="icon-btn" aria-label="Cerrar" onClick={close}><X size={24} /></button>
+      </div>
 
-        <div className="flex gap-8 pointer-events-auto">
-          <button 
-            className="p-6 rounded-full bg-white/5 border border-white/10 text-white active:scale-95 transition-all"
-            onClick={playCrystal}
-          >
-            <Wind size={32} />
-          </button>
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
+        <span
+          className="orb"
+          data-state="still"
+          aria-hidden="true"
+          style={{
+            '--orb-size': 'min(56vw, 240px)',
+            transform: `scale(${big ? 1 : 0.55})`,
+            transition: `transform ${big ? INHALE : EXHALE}ms cubic-bezier(0.37, 0, 0.63, 1)`,
+          }}
+        />
+
+        <div className="mt-12 min-h-[120px]">
+          {stage === 'intro' && (
+            <>
+              <h2 className="font-round text-[26px] font-semibold">Respira conmigo</h2>
+              <p className="mx-auto mt-2 max-w-[300px] text-[15px] text-fg-2">
+                Inhala cuando la esfera crezca y suelta el aire despacio cuando se haga pequeña.
+              </p>
+            </>
+          )}
+          {stage === 'breathing' && (
+            <>
+              <p className="font-round text-[30px] font-semibold" aria-live="assertive">
+                {phase === 'inhale' ? 'Inhala' : 'Exhala'}
+              </p>
+              <p className="mt-2 text-[15px] text-fg-2">{clock}</p>
+            </>
+          )}
+          {stage === 'done' && (
+            <>
+              <h2 className="font-round text-[26px] font-semibold">Bien hecho</h2>
+              <p className="mx-auto mt-2 max-w-[300px] text-[15px] text-fg-2">Quédate un momento así antes de volver.</p>
+            </>
+          )}
         </div>
       </div>
 
-      <button 
-        className="absolute top-10 right-10 p-4 text-white/50 hover:text-white transition-colors"
-        onClick={() => setView('inicio')}
-      >
-        <X size={32} />
-      </button>
-
-      <div className="absolute bottom-12 left-1/2 -translate-x-1/2 text-white/20 text-[10px] tracking-[0.4em] uppercase">
-        Toca el cristal para resonar
+      <div className="relative z-10 flex flex-col items-center gap-4 px-6" style={{ paddingBottom: 'calc(var(--safe-bottom) + 28px)' }}>
+        {stage === 'intro' && (
+          <>
+            <div className="flex gap-2" role="radiogroup" aria-label="Duración">
+              {LENGTHS.map((m) => (
+                <button
+                  key={m}
+                  role="radio"
+                  aria-checked={minutes === m}
+                  onClick={() => setMinutes(m)}
+                  className={`btn-quiet min-w-[76px] ${minutes === m ? '!bg-fg !text-ink' : ''}`}
+                >
+                  {m} min
+                </button>
+              ))}
+            </div>
+            <button className="btn-primary w-full max-w-[320px]" onClick={start}>Empezar</button>
+          </>
+        )}
+        {stage === 'breathing' && (
+          <button className="btn-quiet min-w-[160px]" onClick={() => { clearTimers(); setStage('done'); }}>Terminar</button>
+        )}
+        {stage === 'done' && (
+          <div className="flex w-full max-w-[320px] flex-col gap-2">
+            <button className="btn-primary" onClick={close}>Volver al inicio</button>
+            <button className="btn-quiet" onClick={() => setStage('intro')}>Otra vez</button>
+          </div>
+        )}
       </div>
     </div>
   );

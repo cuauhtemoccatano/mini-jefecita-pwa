@@ -1,99 +1,113 @@
-import React, { useState, useEffect } from 'react';
-import { Flame } from 'lucide-react';
-import { useStore } from '../js/store/useStore';
+import React, { useMemo, useState } from 'react';
+import { Check } from 'lucide-react';
+import { loadActivity, saveActivity, computeStreak, lastSevenDays } from '../js/activity.js';
 
-/**
- * ExerciseView (v4.0.0) - React Edition
- * Panel de registro de actividad física.
- */
+const PRESETS = [10, 20, 30, 45];
+
 export default function ExerciseView() {
-  const { userData, setUserData } = useStore();
-  const [duration, setDuration] = useState('');
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(loadActivity);
+  const [minutes, setMinutes] = useState('');
+  const [saved, setSaved] = useState(null);
 
-  useEffect(() => {
-    // Carga de historial legacy si existe
-    const stored = JSON.parse(localStorage.getItem('mqa_exercise_history') || '[]');
-    setHistory(stored);
-  }, []);
+  const streak = useMemo(() => computeStreak(history), [history]);
+  const week = useMemo(() => lastSevenDays(history), [history]);
+  const weekTotal = week.reduce((n, d) => n + d.minutes, 0);
+  const activeDays = week.filter((d) => d.minutes > 0).length;
 
-  const handleLog = () => {
-    if (!duration || parseInt(duration) <= 0) return;
-    
-    const entry = {
-      duration: parseInt(duration),
-      date: new Date().toISOString()
-    };
-    
-    const newHistory = [...history, entry];
-    setHistory(newHistory);
-    localStorage.setItem('mqa_exercise_history', JSON.stringify(newHistory));
-    
-    // Actualizar racha (simulación simple)
-    setUserData({ streak: (userData.streak || 0) + 1 });
-    setDuration('');
-    
-    if (window.navigator?.vibrate) window.navigator.vibrate(10);
+  const log = (value) => {
+    const duration = parseInt(value, 10);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 600) return;
+    const next = [...history, { duration, date: new Date().toISOString() }];
+    setHistory(next);
+    saveActivity(next);
+    setMinutes('');
+    setSaved(duration);
+    setTimeout(() => setSaved(null), 2500);
+    window.navigator?.vibrate?.(10);
   };
 
+  const recent = history.slice().reverse().slice(0, 20);
+
   return (
-    <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-5 duration-700">
-      <div className="bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[28px] p-6 flex items-center gap-5">
-        <div className="w-12 h-12 rounded-2xl bg-[#FF7043]/20 flex items-center justify-center">
-          <Flame className="text-[#FF7043]" size={28} />
+    <div className="view">
+      {/* Semana */}
+      <section className="enter mt-2" aria-label="Tu semana">
+        <div className="flex items-baseline justify-between gap-4">
+          <p className="font-round text-[44px] font-bold leading-none tracking-[-0.02em]">
+            {streak}
+            <span className="ml-2 text-[17px] font-medium tracking-normal text-fg-2">
+              {streak === 1 ? 'día seguido' : 'días seguidos'}
+            </span>
+          </p>
         </div>
-        <div className="flex flex-col">
-          <span className="text-3xl font-bold text-white leading-none">{userData.streak || 7}</span>
-          <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-widest mt-1">días seguidos</span>
-        </div>
-      </div>
+        <p className="mt-2 text-[15px] text-fg-2">
+          {weekTotal
+            ? `Esta semana: ${weekTotal} min en ${activeDays} ${activeDays === 1 ? 'día' : 'días'}.`
+            : 'Esta semana todavía no hay registros.'}
+        </p>
+        <ol className="mt-5 grid grid-cols-7 gap-2" aria-label="Últimos 7 días">
+          {week.map((d) => (
+            <li key={d.key} className="flex flex-col items-center gap-2">
+              <span
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[13px] font-semibold"
+                style={d.minutes
+                  ? { background: 'var(--primary)', color: 'var(--primary-contrast)' }
+                  : { background: 'var(--ink-raised)', color: 'var(--fg-3)', outline: d.isToday ? '1.5px solid var(--fg-3)' : 'none', outlineOffset: '-1.5px' }}
+                aria-label={`${d.key}: ${d.minutes ? `${d.minutes} minutos` : 'sin actividad'}`}
+              >
+                {d.minutes ? <Check size={16} strokeWidth={2.6} aria-hidden="true" /> : null}
+              </span>
+              <span className={`text-[12px] ${d.isToday ? 'font-semibold text-fg' : 'text-fg-3'}`}>{d.initial}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      <div className="bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[28px] p-6 space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-bold text-white">¿Entrenaste hoy?</h2>
-          <p className="text-xs text-neutral-500 font-medium">Registra tu actividad para mantener la racha.</p>
-        </div>
-        <div className="flex gap-3">
-          <input 
-            type="number" 
-            className="flex-1 bg-white/5 border border-white/10 rounded-2xl px-5 py-4 text-white focus:outline-none focus:border-[#FF7043]/50 transition-all"
-            placeholder="Minutos" 
-            value={duration}
-            onChange={(e) => setDuration(e.target.value)}
-          />
-          <button 
-            className="bg-[#FF7043] text-white px-6 rounded-2xl font-bold shadow-lg shadow-[#FF7043]/20 active:scale-95 transition-all"
-            onClick={handleLog}
-          >
-            Registrar
-          </button>
-        </div>
+      {/* Registrar */}
+      <h2 className="section-title">Registrar actividad</h2>
+      <div className="grid grid-cols-4 gap-2">
+        {PRESETS.map((m) => (
+          <button key={m} className="btn-quiet !px-2" onClick={() => log(m)}>{m} min</button>
+        ))}
       </div>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => { e.preventDefault(); log(minutes); }}
+      >
+        <label className="sr-only" htmlFor="minutes">Minutos</label>
+        <input
+          id="minutes"
+          type="number"
+          inputMode="numeric"
+          min="1"
+          max="600"
+          className="field flex-1"
+          placeholder="Otro tiempo, en minutos"
+          value={minutes}
+          onChange={(e) => setMinutes(e.target.value)}
+        />
+        <button type="submit" className="btn-primary" disabled={!minutes}>Guardar</button>
+      </form>
+      <p className="mt-2 h-5 px-1 text-[14px] text-accent" aria-live="polite">
+        {saved ? `Guardé ${saved} min. ¡Bien!` : ''}
+      </p>
 
-      <div className="space-y-4">
-        <h2 className="text-xs font-bold text-neutral-400 uppercase tracking-widest pl-1">Historial reciente</h2>
-        <div className="bg-white/5 backdrop-blur-[20px] border border-white/10 rounded-[28px] overflow-hidden">
-          {history.length > 0 ? (
-            <div className="divide-y divide-white/5">
-              {history.slice().reverse().map((item, i) => (
-                <div key={i} className="flex items-center justify-between p-5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-[#FF7043]"></div>
-                    <span className="text-sm font-medium text-white/90">Sesión de {item.duration} min</span>
-                  </div>
-                  <span className="text-[10px] font-bold text-neutral-500 uppercase">
-                    {new Date(item.date).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="p-8 text-center">
-              <p className="text-sm text-neutral-500 font-medium">No hay registros nuevos.</p>
-            </div>
-          )}
-        </div>
-      </div>
+      {/* Historial */}
+      <h2 className="section-title">Historial</h2>
+      {recent.length ? (
+        <ul className="group">
+          {recent.map((item, i) => (
+            <li key={`${item.date}-${i}`} className="row justify-between">
+              <span className="text-[16px]">{item.duration} min</span>
+              <span className="text-[14px] text-fg-2">
+                {new Date(item.date).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-1 text-[15px] text-fg-2">Aún no registras actividad. Toca uno de los tiempos de arriba para empezar.</p>
+      )}
     </div>
   );
 }

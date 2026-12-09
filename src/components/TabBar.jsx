@@ -1,36 +1,33 @@
 import React from 'react';
-import { LayoutDashboard, Activity, Bell, BookOpen, MessageSquare } from 'lucide-react';
+import { House, Activity, Bell, BookOpen, MessageCircle } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 
-/**
- * TabBar (v4.0.0) - React Edition
- * Navegación inferior principal.
- */
-export default function TabBar() {
-  const { activeView, setView } = useStore();
+export const TABS = [
+  { id: 'inicio', label: 'Inicio', icon: House },
+  { id: 'ejercicio', label: 'Salud', icon: Activity },
+  { id: 'avisos', label: 'Avisos', icon: Bell },
+  { id: 'diario', label: 'Diario', icon: BookOpen },
+  { id: 'mensajes', label: 'Conversar', icon: MessageCircle },
+];
 
-  const tabs = [
-    { id: 'inicio', label: 'Inicio', icon: LayoutDashboard },
-    { id: 'ejercicio', label: 'Salud', icon: Activity },
-    { id: 'avisos', label: 'Avisos', icon: Bell },
-    { id: 'diario', label: 'Diario', icon: BookOpen },
-    { id: 'mensajes', label: 'Conversar', icon: MessageSquare },
-  ];
+/** Navegación: barra inferior en iPhone, riel lateral en iPad, barra lateral en Mac. */
+export default function TabBar() {
+  const activeView = useStore((s) => s.activeView);
+  const setView = useStore((s) => s.setView);
 
   return (
-    <nav id="tab-bar">
-      {tabs.map((tab) => {
-        const Icon = tab.icon;
-        const isActive = activeView === tab.id;
+    <nav className="app-nav" aria-label="Secciones">
+      {TABS.map(({ id, label, icon: Icon }) => {
+        const active = activeView === id;
         return (
           <button
-            key={tab.id}
-            className={`tab-item ${isActive ? 'active' : ''}`}
-            onClick={() => setView(tab.id)}
-            aria-label={tab.label}
+            key={id}
+            className="tab"
+            aria-current={active ? 'page' : undefined}
+            onClick={() => setView(id)}
           >
-            <Icon className="icon" size={24} />
-            <span className="label">{tab.label}</span>
+            <Icon size={24} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
+            <span>{label}</span>
           </button>
         );
       })}

@@ -1,152 +1,151 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Trash2, Send, Sparkles } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUp } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { useAI } from '../js/hooks/useAI';
+import Orb from './Orb';
 
-/**
- * ChatView (v4.0.0) - React Edition
- * Interfaz de conversación neural.
- * Gestiona el streaming de IA local, historial de mensajes persistente
- * y limpieza de memoria mediante el motor Zustand + useAI hook.
- */
+const STARTERS = ['¿Cómo me organizo hoy?', 'Necesito desahogarme', 'Dame una idea para moverme'];
+
 export default function ChatView() {
-  const { userData, clearChatHistory } = useStore();
-  const { isReady, isGenerating, status, progress, error, model, initAI, generate } = useAI();
+  const name = useStore((s) => s.userData.name);
+  const jadeName = useStore((s) => s.userData.jadeName);
+  const history = useStore((s) => s.userData.chatHistory);
+  const reloadAI = useStore((s) => s.reloadAI);
+  const { isReady, isGenerating, progress, error, initAI, generate } = useAI();
   const [input, setInput] = useState('');
-  const [streamingMessage, setStreamingMessage] = useState('');
+  const [streaming, setStreaming] = useState(null); // null = sin respuesta en curso
   const [sendError, setSendError] = useState(null);
-  const messagesEndRef = useRef(null);
+  const endRef = useRef(null);
+  const inputRef = useRef(null);
 
-  // Auto-scroll al final de la conversación
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [userData.chatHistory, streamingMessage]);
+  useEffect(() => { if (!isReady) initAI(); }, [isReady, initAI]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [history.length, streaming]);
 
-  // Inicializar IA si no está lista al entrar a la vista
-  useEffect(() => {
-    if (!isReady) initAI();
-  }, [isReady, initAI]);
+  // El campo crece con el texto hasta 5 líneas
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [input]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isGenerating || !isReady) return;
-
-    const text = input.trim();
+  const send = async (raw) => {
+    const text = (raw ?? input).trim();
+    if (!text || isGenerating || !isReady) return;
     setInput('');
     setSendError(null);
-    setStreamingMessage('...');
-
+    setStreaming('');
     await generate(text,
-      (chunk) => setStreamingMessage(chunk),
+      (chunk) => setStreaming(chunk),
       (_final, err) => {
-        setStreamingMessage('');
+        setStreaming(null);
         if (err) setSendError('No pude responder esta vez. Intenta de nuevo.');
       },
       { saveToHistory: true }
     );
   };
 
-  const handleClear = () => {
-    if (window.confirm("¿Estás seguro de que quieres borrar mi memoria de esta conversación?")) {
-        clearChatHistory();
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send();
     }
   };
 
+  const canSend = isReady && !isGenerating && input.trim().length > 0;
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-500 overflow-hidden">
-      {/* Header Sensorial */}
-      <header className="flex justify-between items-center p-6 bg-white/5 backdrop-blur-[30px] rounded-b-[32px] border-b border-white/10 shrink-0 shadow-lg">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            {userData.jadeName} <Bot size={20} className="text-primary" />
-          </h1>
-          <p className="text-[10px] font-bold text-neutral-400 uppercase tracking-[0.2em]">
-            {isGenerating ? "Procesando Conciencia..." : isReady ? `Enlace Establecido${model ? ` · ${model.modelLabel}` : ''}` : error ? "Error de Vínculo" : status || "Sincronizando..."}
-          </p>
-        </div>
-        <button 
-            onClick={handleClear}
-            className="p-3 bg-white/5 text-neutral-400 hover:text-red-400 hover:bg-white/10 rounded-2xl transition-all"
-            title="Borrar Memoria"
-        >
-          <Trash2 size={18} />
-        </button>
-      </header>
-
-      {/* Área de Mensajes */}
-      <div className="flex-1 overflow-y-auto px-6 py-6 flex flex-col gap-4 custom-scrollbar">
-        {userData.chatHistory.length === 0 && !streamingMessage && (
-            <div className="bg-white/5 border border-white/10 p-6 rounded-[28px] text-white/70 text-[15px] leading-relaxed italic shadow-inner">
-                Hola. Soy tu asistente sensorial. Puedo ayudarte con tus entrenamientos, recordatorios o simplemente escucharte. ¿En qué piensas hoy?
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto flex max-w-[680px] flex-col gap-3 px-4 py-5 md:px-8">
+          {history.length === 0 && streaming === null && (
+            <div className="enter flex flex-col items-center py-10 text-center">
+              <Orb size={72} />
+              <p className="mt-6 max-w-[320px] font-round text-[20px] font-medium leading-snug">
+                Hola, {name}. Soy {jadeName}. ¿De qué quieres hablar?
+              </p>
+              {isReady && (
+                <div className="mt-6 flex flex-wrap justify-center gap-2">
+                  {STARTERS.map((s) => (
+                    <button key={s} className="btn-quiet" onClick={() => send(s)}>{s}</button>
+                  ))}
+                </div>
+              )}
             </div>
-        )}
-        
-        {userData.chatHistory.map((m, i) => (
-          <div 
-            key={i} 
-            className={`max-w-[85%] p-4 rounded-[24px] text-[15px] leading-snug animate-in slide-in-from-bottom-2 duration-300 relative ${
-              m.role === 'user' 
-                ? 'self-end bg-primary text-black font-semibold ml-auto rounded-tr-none shadow-[0_4px_15px_var(--aura-glow)]' 
-                : 'self-start bg-white/10 text-white/90 mr-auto rounded-tl-none border border-white/5 shadow-xl'
-            }`}
-          >
-            {m.content}
-          </div>
-        ))}
-        
-        {!isReady && !error && (
-            <div className="self-center w-full max-w-[280px] flex flex-col gap-2 text-center">
-              <p className="text-xs text-neutral-400">{status}</p>
-              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                <div className="h-full bg-primary transition-all duration-300" style={{ width: `${progress || 0}%` }} />
+          )}
+
+          {history.map((m, i) => (
+            <div
+              key={i}
+              className={`max-w-[85%] whitespace-pre-wrap rounded-[20px] px-4 py-2.5 text-[16px] leading-snug ${
+                m.role === 'user'
+                  ? 'self-end rounded-br-md bg-primary text-on-primary'
+                  : 'self-start rounded-bl-md bg-raised text-fg'
+              }`}
+            >
+              {m.content}
+            </div>
+          ))}
+
+          {streaming !== null && (
+            <div className="max-w-[85%] self-start whitespace-pre-wrap rounded-[20px] rounded-bl-md bg-raised px-4 py-2.5 text-[16px] leading-snug" aria-live="polite">
+              {streaming || <span className="typing" aria-label={`${jadeName} está escribiendo`}><span /><span /><span /></span>}
+            </div>
+          )}
+
+          {!isReady && !error && (
+            <div className="mx-auto mt-4 w-full max-w-[300px] text-center">
+              <p className="text-[14px] text-fg-2">
+                Despertando a {jadeName}{progress > 0 && progress < 100 ? ` · ${Math.round(progress)}%` : '…'}
+              </p>
+              <div className="mt-2 h-1 overflow-hidden rounded-full bg-raised">
+                <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${progress || 4}%` }} />
               </div>
-              <p className="text-[10px] text-neutral-500">La primera vez se descarga el modelo; después queda guardado en el dispositivo.</p>
+              <p className="mt-2 text-[13px] text-fg-3">La primera vez tarda unos minutos. Después queda guardada en tu dispositivo.</p>
             </div>
-        )}
+          )}
 
-        {error && (
-            <div className="self-center max-w-[300px] text-center text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-2xl p-4">
-              No pude cargar el modelo: {error}
+          {error && (
+            <div className="mx-auto mt-4 max-w-[320px] text-center" role="alert">
+              <p className="text-[15px]">No pude despertar a {jadeName}.</p>
+              <p className="mt-1 text-[13px] text-fg-2">Puede que el dispositivo se haya quedado sin memoria. Cierra otras apps y vuelve a intentar.</p>
+              <button className="btn-quiet mt-3" onClick={() => reloadAI()}>Intentar otra vez</button>
             </div>
-        )}
+          )}
 
-        {sendError && (
-            <div className="self-start text-xs text-red-300">{sendError}</div>
-        )}
-
-        {streamingMessage && (
-          <div className="max-w-[85%] self-start bg-white/10 text-white/90 mr-auto rounded-[24px] rounded-tl-none p-4 border border-white/5 shadow-glow animate-pulse">
-            {streamingMessage}
-          </div>
-        )}
-        <div ref={messagesEndRef} className="h-4 shrink-0" />
+          {sendError && <p className="self-start px-1 text-[14px] text-red-300" role="alert">{sendError}</p>}
+          <div ref={endRef} />
+        </div>
       </div>
 
-      {/* Input de Comando */}
-      <div className="p-6 shrink-0 bg-gradient-to-t from-black to-transparent">
-        <div className="relative">
-          <input
-            type="text"
+      <form
+        className="shrink-0 border-t border-line"
+        onSubmit={(e) => { e.preventDefault(); send(); }}
+      >
+        <div className="mx-auto flex max-w-[680px] items-end gap-2 px-3 py-2.5 md:px-8">
+          <label className="sr-only" htmlFor="chat-input">Mensaje para {jadeName}</label>
+          <textarea
+            id="chat-input"
+            ref={inputRef}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-            placeholder={isReady ? "Escribe un mensaje..." : "Iniciando cerebro..."}
-            disabled={!isReady || isGenerating}
-            className="w-full bg-white/10 border border-white/10 rounded-[28px] pl-6 pr-14 py-5 text-white placeholder:text-neutral-600 focus:outline-none focus:border-primary/50 focus:bg-white/20 transition-all font-medium backdrop-blur-md"
-            autoComplete="off"
+            onKeyDown={onKeyDown}
+            enterKeyHint="send"
+            placeholder={isReady ? `Escríbele a ${jadeName}` : 'Un momento…'}
+            disabled={!isReady}
+            className="field max-h-[132px] min-h-11 flex-1 resize-none !rounded-[22px] !py-2.5 leading-snug"
           />
-          <button 
-            onClick={handleSend}
-            disabled={!isReady || isGenerating || !input.trim()}
-            className={`absolute right-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-[20px] transition-all ${
-                input.trim() && isReady && !isGenerating 
-                ? 'bg-primary text-black shadow-[0_4px_15px_var(--aura-glow)] hover:scale-105 active:scale-95' 
-                : 'bg-white/5 text-neutral-600'
-            }`}
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-label="Enviar"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-opacity disabled:opacity-30"
           >
-            {isGenerating ? <Sparkles size={20} className="animate-spin text-primary" /> : <Send size={20} />}
+            <ArrowUp size={22} strokeWidth={2.4} />
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </>
   );
 }
