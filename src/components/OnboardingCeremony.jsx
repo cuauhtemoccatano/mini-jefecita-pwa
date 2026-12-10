@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Eye, EyeOff, Sparkles } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { unlockVault } from '../js/crypto_engine.js';
+import { generateKey, checkNewKey } from '../js/vault_key.js';
 import { restoreProfile, syncProfile, isSupabaseConfigured } from '../js/rag_engine.js';
 
 const ease = [0.16, 1, 0.3, 1];
@@ -20,6 +21,8 @@ export default function OnboardingCeremony() {
   const [recovering, setRecovering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (step !== 0) return;
@@ -45,7 +48,9 @@ export default function OnboardingCeremony() {
   };
 
   const finish = async () => {
-    if (vaultKey.length < 4) return setError('La llave necesita al menos 4 caracteres.');
+    // Al recuperar se aceptan llaves antiguas (desde 4); una llave nueva debe ser segura
+    if (recovering && vaultKey.length < 4) return setError('Escribe tu llave completa.');
+    if (!recovering) { const problem = checkNewKey(vaultKey); if (problem) return setError(problem); }
     try {
       setBusy(true);
       setError('');
@@ -129,9 +134,36 @@ export default function OnboardingCeremony() {
                       ? 'Con ella recupero lo que guardaste en otro dispositivo.'
                       : 'Con ella cifro lo que me cuentas y puedes recuperarlo en otro dispositivo. Guárdala bien: si la olvidas no se puede recuperar.'}
                   </p>
-                  <input type="password" className="field mt-6 text-center text-[20px]" aria-label="Llave Maestra" placeholder="Tu llave"
-                    value={vaultKey} onChange={(e) => setVaultKey(e.target.value)} autoFocus
-                    autoComplete={recovering ? 'current-password' : 'new-password'} enterKeyHint="go" />
+                  {/* Usuario oculto: así Safari ofrece guardar la llave en Contraseñas */}
+                  <input type="text" name="username" autoComplete="username" value={userName || 'Mini Jefecita'} readOnly hidden />
+                  <div className="relative mt-6">
+                    <input type={showKey ? 'text' : 'password'} name="password"
+                      className={`field pl-12 pr-12 text-center ${showKey ? 'text-[15px]' : 'text-[18px]'}`} aria-label="Llave Maestra" placeholder="Tu llave"
+                      value={vaultKey} onChange={(e) => { setVaultKey(e.target.value); setCopied(false); }} autoFocus
+                      autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                      autoComplete={recovering ? 'current-password' : 'new-password'} enterKeyHint="go" />
+                    <button type="button" className="icon-btn absolute right-1 top-1/2 -translate-y-1/2"
+                      aria-label={showKey ? 'Ocultar llave' : 'Mostrar llave'} onClick={() => setShowKey((v) => !v)}>
+                      {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  {!recovering && (
+                    <div className="mt-3 flex gap-2">
+                      <button type="button" className="btn-quiet flex-1 !min-h-[44px] text-[15px]"
+                        onClick={() => { setVaultKey(generateKey()); setShowKey(true); setCopied(false); setError(''); }}>
+                        <Sparkles size={16} className="mr-1.5 inline" aria-hidden="true" />Crear una por mí
+                      </button>
+                      {vaultKey && (
+                        <button type="button" className="btn-quiet !min-h-[44px] !px-4 text-[15px]"
+                          onClick={async () => { try { await navigator.clipboard.writeText(vaultKey); setCopied(true); } catch { /* sin portapapeles */ } }}>
+                          {copied ? 'Copiada' : 'Copiar'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!recovering && (
+                    <p className="mt-3 text-[13px] text-fg-3">Guárdala en Contraseñas o en un lugar seguro. Si tu iPhone te ofrece guardarla, acepta.</p>
+                  )}
                 </>
               )}
 

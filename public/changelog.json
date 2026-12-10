@@ -1,11 +1,7 @@
 {
   "notes": [
-    "Diseño nuevo: más limpio, más legible y hecho para iPhone, iPad y Mac",
-    "Inicio te habla con una frase del día y te muestra lo que tienes para hoy",
-    "Calma: respiración guiada con la esfera",
-    "Salud cuenta tu racha por días reales y muestra tu semana",
-    "Avisos con botón para deshacer si borras uno por error",
-    "Ya no se muestran datos inventados",
-    "IA nueva (Qwen 3.5): mejor español y más ligera", "La descarga de la IA sigue donde iba si sales de la app", "Cinco modelos de IA y elección automática según tu dispositivo", "El chat recuerda lo que le cuentas (puedes verlo en Ajustes)"
+    "Llave Maestra más segura: mínimo 8 caracteres y un botón que crea una por ti",
+    "Puedes ver u ocultar la llave mientras la escribes y copiarla",
+    "Nuevo respaldo en archivo: guárdalo en iCloud Drive y restáuralo cuando quieras"
   ]
 }

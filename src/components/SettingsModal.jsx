@@ -5,6 +5,7 @@ import { clearAppCaches } from '../js/cache_utils.js';
 import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
 import { syncProfile, getDeviceId, isSupabaseConfigured } from '../js/rag_engine.js';
 import { shortcutConfig } from '../js/phone_sync.js';
+import { buildBackup, applyBackup, saveBackupFile } from '../js/backup.js';
 import { MODELS, pickProfile, probeDevice, resolveChoice } from '../js/device_profile.js';
 import { loadSpeeds } from '../js/store/useStore';
 
@@ -70,6 +71,41 @@ function PhoneSyncGuide() {
           </>
         )}
       </div>
+    </Section>
+  );
+}
+
+/** Guardar y restaurar un respaldo en archivo. */
+function BackupSection() {
+  const [msg, setMsg] = useState('');
+  const save = async () => {
+    const r = await saveBackupFile(buildBackup(localStorage, __APP_VERSION__));
+    if (r !== 'cancelled') setMsg('Respaldo listo. Guárdalo en Archivos o iCloud Drive.');
+  };
+  const restore = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const backup = JSON.parse(await file.text());
+      if (!window.confirm('¿Restaurar este respaldo? Reemplaza lo que hay en este dispositivo.')) return;
+      applyBackup(backup);
+      window.location.reload();
+    } catch (err) {
+      setMsg(err instanceof SyntaxError ? 'No pude leer ese archivo.' : err.message);
+    }
+  };
+  return (
+    <Section title="Respaldo"
+      note="El archivo incluye tu diario, tus conversaciones y lo que recuerdo de ti, sin cifrar. Guárdalo en un lugar privado.">
+      <div className="grid grid-cols-2 gap-2">
+        <button className="btn-quiet !min-h-[50px]" onClick={save}>Guardar respaldo</button>
+        <label className="btn-quiet !min-h-[50px] cursor-pointer">
+          Restaurar
+          <input type="file" accept="application/json,.json" className="sr-only" onChange={restore} />
+        </label>
+      </div>
+      {msg && <p className="mt-2 px-1 text-[14px] text-accent" role="status">{msg}</p>}
     </Section>
   );
 }
@@ -276,6 +312,8 @@ export default function SettingsModal({ isOpen, onClose }) {
           </Section>
 
           <PhoneSyncGuide />
+
+          <BackupSection />
 
           {!vaultReady && (
             <Section title="Llave Maestra" note="Escríbela para cifrar tus datos y poder recuperarlos en otro dispositivo.">

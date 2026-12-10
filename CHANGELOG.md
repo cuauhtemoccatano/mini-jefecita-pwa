@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.1 — 2026-12-10
+
+### Seguridad
+- Llave Maestra nueva: mínimo 8 caracteres y se rechazan llaves comunes (la llave define el cifrado y la identidad en Supabase: dos personas con "1234" compartían datos). Al recuperar se siguen aceptando llaves antiguas.
+- Botón "Crear una por mí" (5 palabras + número, generadas con `crypto.getRandomValues`), ver/ocultar y copiar; campo de usuario oculto para que Safari ofrezca guardarla en Contraseñas.
+
+### Respaldo
+- Ajustes → Respaldo: guarda un JSON con perfil, memoria, chat, diario, avisos y ejercicio (menú Compartir → Archivos/iCloud Drive) y lo restaura en cualquier dispositivo. Sin cifrar, para que sirva aunque se pierda la llave.
+
 ## 4.3.0 — 2026-12-09
 
 ### Diseño
