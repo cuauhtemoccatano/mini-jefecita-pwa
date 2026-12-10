@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Check, Trash2, Plus } from 'lucide-react';
 import { useStore } from '../js/store/useStore';
 import { clearAppCaches } from '../js/cache_utils.js';
 import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
 import { syncProfile, getDeviceId, isSupabaseConfigured } from '../js/rag_engine.js';
 import { shortcutConfig } from '../js/phone_sync.js';
-import { buildBackup, applyBackup, saveBackupFile } from '../js/backup.js';
+import { buildBackup, applyBackup, saveBackupFile, encryptBackup, decryptBackup, isEncryptedBackup } from '../js/backup.js';
 import { MODELS, pickProfile, probeDevice, resolveChoice } from '../js/device_profile.js';
 import { loadSpeeds } from '../js/store/useStore';
 
@@ -75,36 +75,78 @@ function PhoneSyncGuide() {
   );
 }
 
-/** Guardar y restaurar un respaldo en archivo. */
+/** Guardar y restaurar un respaldo cifrado con contraseña. */
 function BackupSection() {
+  const [mode, setMode] = useState(null); // null · 'save' · 'restore'
+  const [pass, setPass] = useState('');
+  const [pending, setPending] = useState(null); // respaldo cifrado leído, esperando contraseña
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const save = async () => {
-    const r = await saveBackupFile(buildBackup(localStorage, __APP_VERSION__));
-    if (r !== 'cancelled') setMsg('Respaldo listo. Guárdalo en Archivos o iCloud Drive.');
+  const fileRef = useRef(null);
+
+  const reset = () => { setMode(null); setPass(''); setPending(null); setBusy(false); };
+
+  const doSave = async () => {
+    if (pass.length < 8) return setMsg('Usa una contraseña de al menos 8 caracteres.');
+    setBusy(true); setMsg('');
+    try {
+      const enc = await encryptBackup(buildBackup(localStorage, __APP_VERSION__), pass);
+      const r = await saveBackupFile(enc);
+      reset();
+      if (r !== 'cancelled') setMsg('Respaldo listo. Guárdalo en Archivos o iCloud Drive y recuerda su contraseña.');
+    } catch { setBusy(false); setMsg('No pude crear el respaldo.'); }
   };
-  const restore = async (e) => {
+
+  const restoreData = (backup) => {
+    if (!window.confirm('¿Restaurar este respaldo? Reemplaza lo que hay en este dispositivo.')) return reset();
+    applyBackup(backup);
+    window.location.reload();
+  };
+
+  const pick = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setMsg('');
     try {
-      const backup = JSON.parse(await file.text());
-      if (!window.confirm('¿Restaurar este respaldo? Reemplaza lo que hay en este dispositivo.')) return;
-      applyBackup(backup);
-      window.location.reload();
+      const obj = JSON.parse(await file.text());
+      if (isEncryptedBackup(obj)) { setPending(obj); setMode('restore'); setPass(''); }
+      else restoreData(obj); // respaldos de la 4.3.1, sin cifrar
     } catch (err) {
       setMsg(err instanceof SyntaxError ? 'No pude leer ese archivo.' : err.message);
     }
   };
+
+  const doRestore = async () => {
+    setBusy(true); setMsg('');
+    try { restoreData(await decryptBackup(pending, pass)); }
+    catch (err) { setBusy(false); setMsg(err.message); }
+  };
+
   return (
     <Section title="Respaldo"
-      note="El archivo incluye tu diario, tus conversaciones y lo que recuerdo de ti, sin cifrar. Guárdalo en un lugar privado.">
-      <div className="grid grid-cols-2 gap-2">
-        <button className="btn-quiet !min-h-[50px]" onClick={save}>Guardar respaldo</button>
-        <label className="btn-quiet !min-h-[50px] cursor-pointer">
-          Restaurar
-          <input type="file" accept="application/json,.json" className="sr-only" onChange={restore} />
-        </label>
-      </div>
+      note="Guarda tu diario, tus conversaciones y lo que recuerdo de ti en un archivo cifrado. Sin su contraseña nadie puede abrirlo, ni tú: anótala.">
+      {mode ? (
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); mode === 'save' ? doSave() : doRestore(); }}>
+          <label className="block px-1 text-[14px] text-fg-2" htmlFor="backup-pass">
+            {mode === 'save' ? 'Elige una contraseña para este respaldo (puede ser tu Llave Maestra)' : 'Contraseña del respaldo'}
+          </label>
+          <input id="backup-pass" type="password" className="field" value={pass} autoFocus
+            autoComplete={mode === 'save' ? 'new-password' : 'current-password'} onChange={(e) => setPass(e.target.value)} />
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn-quiet !min-h-[50px]" onClick={reset}>Cancelar</button>
+            <button type="submit" className="btn-primary !min-h-[50px]" disabled={busy || !pass}>
+              {busy ? 'Un momento…' : mode === 'save' ? 'Guardar' : 'Restaurar'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <button className="btn-quiet !min-h-[50px]" onClick={() => { setMode('save'); setMsg(''); }}>Guardar respaldo</button>
+          <button className="btn-quiet !min-h-[50px]" onClick={() => fileRef.current?.click()}>Restaurar</button>
+          <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={pick} />
+        </div>
+      )}
       {msg && <p className="mt-2 px-1 text-[14px] text-accent" role="status">{msg}</p>}
     </Section>
   );

@@ -8,6 +8,7 @@ import { isSupabaseConfigured } from '../lib/env.js';
 import { embed } from './embedder.js';
 import { encrypt, decrypt } from './crypto_engine.js';
 import { useStore } from './store/useStore.js';
+import { filterDiaryMemories } from './diary.js';
 
 export { isSupabaseConfigured };
 
@@ -86,11 +87,11 @@ export async function retrieveMemories(query, { type = null, limit = 5, threshol
 // ---------------------------------------------------------
 // Construir contexto RAG para inyectar en el prompt
 // ---------------------------------------------------------
-export async function buildRAGContext(userMessage) {
+export async function buildRAGContext(userMessage, { diaryOpen = false } = {}) {
     if (!isSupabaseConfigured()) return '';
 
     try {
-        const memories = await retrieveMemories(userMessage, { limit: 5, threshold: 0.65 });
+        const memories = filterDiaryMemories(await retrieveMemories(userMessage, { limit: 5, threshold: 0.65 }), diaryOpen);
         if (!memories.length) return '';
 
         const formatted = memories.map(m => {

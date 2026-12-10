@@ -31,6 +31,7 @@ const DEFAULT_HEALTH = {
 
 const LEGACY_KEYS = ['user_settings', 'health_data'];
 const AI_LOADING_KEY = 'mqa_ai_loading'; // modelo cuya carga está en curso
+export const DIARY_ACCESS_MS = 15 * 60 * 1000;
 const SPEEDS_KEY = 'mqa_model_speeds'; // tokens/s medidos por modelo (0 = cerró la app)
 
 export function loadSpeeds() {
@@ -93,6 +94,13 @@ export const useStore = create(
       })),
 
       setView: (view) => set({ activeView: view }),
+      // Texto para empezar una conversación desde otra vista (p. ej. el Diario)
+      chatDraft: '',
+      setChatDraft: (chatDraft) => set({ chatDraft }),
+      // Hasta cuándo la IA puede leer el diario (Face ID). No se guarda: al cerrar la app se pierde.
+      diaryAccessUntil: 0,
+      grantDiaryAccess: () => set({ diaryAccessUntil: Date.now() + DIARY_ACCESS_MS }),
+      revokeDiaryAccess: () => set({ diaryAccessUntil: 0 }),
 
       setHealthData: (data) => set((state) => ({
         healthData: { ...state.healthData, ...data }

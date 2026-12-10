@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useStore } from '../store/useStore';
 import { buildRAGContext, saveMemory } from '../rag_engine.js';
 import { calendarForPrompt } from '../phone_sync.js';
+import { loadDiary, diaryOpen, diaryForPrompt } from '../diary.js';
 import { dayKey } from '../companion.js';
 import { explicitFact, looksPersonal, extractionPrompt, parseExtracted, factsForPrompt } from '../memory.js';
 
@@ -47,9 +48,10 @@ export function useAI() {
     const explicit = saveToHistory ? explicitFact(userMessage) : null;
     if (explicit) rememberFacts([explicit]);
 
+    const readDiary = useMemory && diaryOpen(useStore.getState().diaryAccessUntil);
     let ragContext = '';
     if (useMemory) {
-      try { ragContext = await buildRAGContext(userMessage); }
+      try { ragContext = await buildRAGContext(userMessage, { diaryOpen: readDiary }); }
       catch { console.warn('⚠️ MQA: RAG Context unavailable.'); }
     }
 
@@ -59,6 +61,7 @@ export function useAI() {
       `Fecha y hora: ${now}.`,
       useMemory ? factsForPrompt(useStore.getState().userData.facts, userMessage) : '',
       useMemory ? calendarForPrompt(useStore.getState().calendarData, dayKey()) : '',
+      readDiary ? diaryForPrompt(loadDiary()) : '',
       explicit ? `Acabas de guardar en tu memoria: "${explicit}". Responde solo con una frase corta y cálida, como: "Listo, lo voy a recordar."` : '',
       ragContext,
     ].filter(Boolean).join('\n');

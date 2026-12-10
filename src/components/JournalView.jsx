@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, MessageCircle } from 'lucide-react';
+import { useStore } from '../js/store/useStore';
 import { useAuth } from '../js/hooks/useAuth';
 import { saveMemory, isSupabaseConfigured } from '../js/rag_engine.js';
 import { dayKey } from '../js/companion.js';
@@ -20,6 +21,15 @@ export default function JournalView() {
   const { isLocked, isAuthenticating, authenticate, error } = useAuth();
   const [entries, setEntries] = useState([]);
   const [input, setInput] = useState('');
+  const jadeName = useStore((s) => s.userData.jadeName);
+
+  // Ya se verificó con Face ID para abrir el diario: dar permiso a la IA no pide otra vez
+  const talkAboutIt = () => {
+    const st = useStore.getState();
+    st.grantDiaryAccess();
+    st.setChatDraft('¿Qué piensas de lo que escribí en mi diario?');
+    st.setView('mensajes');
+  };
 
   useEffect(() => { if (!isLocked) setEntries(load()); }, [isLocked]);
 
@@ -83,6 +93,12 @@ export default function JournalView() {
           <button onClick={save} disabled={!input.trim()} className="btn-primary !min-h-11">Guardar</button>
         </div>
       </div>
+
+      {groups.length > 0 && (
+        <button className="btn-quiet enter mt-3 w-full" onClick={talkAboutIt}>
+          <MessageCircle size={17} className="mr-2 inline" aria-hidden="true" />Platicarlo con {jadeName}
+        </button>
+      )}
 
       {groups.length ? (
         groups.map(([key, list]) => (

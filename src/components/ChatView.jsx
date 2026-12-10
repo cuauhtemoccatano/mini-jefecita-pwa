@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, BookOpen, X } from 'lucide-react';
+import { unlockDiaryForAI } from '../js/hooks/useAuth';
+import { loadDiary, diaryOpen } from '../js/diary.js';
 import { useStore } from '../js/store/useStore';
 import { useAI } from '../js/hooks/useAI';
 import Orb from './Orb';
@@ -15,6 +17,32 @@ export default function ChatView() {
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(null); // null = sin respuesta en curso
   const [sendError, setSendError] = useState(null);
+  const diaryUntil = useStore((s) => s.diaryAccessUntil);
+  const revokeDiary = useStore((s) => s.revokeDiaryAccess);
+  const chatDraft = useStore((s) => s.chatDraft);
+  const [now, setNow] = useState(() => Date.now());
+  const [hasDiary] = useState(() => loadDiary().length > 0);
+  const reading = diaryOpen(diaryUntil, now);
+
+  // Revisa cada 30 s si el permiso para leer el diario ya venció
+  useEffect(() => {
+    if (!diaryUntil) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, [diaryUntil]);
+
+  // Texto que llega desde otra vista (p. ej. "Platicarlo" en el Diario)
+  useEffect(() => {
+    if (!chatDraft) return;
+    setInput(chatDraft);
+    useStore.getState().setChatDraft('');
+    inputRef.current?.focus();
+  }, [chatDraft]);
+
+  const allowDiary = async () => {
+    try { await unlockDiaryForAI(); setNow(Date.now()); }
+    catch { setSendError('No se pudo verificar que eres tú.'); }
+  };
   const endRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -122,6 +150,23 @@ export default function ChatView() {
         className="shrink-0 border-t border-line"
         onSubmit={(e) => { e.preventDefault(); send(); }}
       >
+        {(reading || hasDiary) && (
+          <div className="mx-auto flex max-w-[680px] px-3 pt-2 md:px-8">
+            {reading ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-raised py-1 pl-3 pr-1 text-[13px] text-fg-2">
+                <BookOpen size={14} className="text-accent" aria-hidden="true" />
+                {jadeName} puede leer tu diario
+                <button type="button" className="flex h-7 w-7 items-center justify-center rounded-full" aria-label="Ya no leer mi diario" onClick={revokeDiary}>
+                  <X size={14} />
+                </button>
+              </span>
+            ) : (
+              <button type="button" className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-raised px-3 text-[13px] text-fg-2" onClick={allowDiary}>
+                <BookOpen size={14} aria-hidden="true" />Dejar que lea mi diario
+              </button>
+            )}
+          </div>
+        )}
         <div className="mx-auto flex max-w-[680px] items-end gap-2 px-3 py-2.5 md:px-8">
           <label className="sr-only" htmlFor="chat-input">Mensaje para {jadeName}</label>
           <textarea

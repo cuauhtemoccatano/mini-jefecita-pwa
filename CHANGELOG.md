@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.4.0 — 2026-12-10
+
+### Diario y chat
+- La IA puede leer y comentar las últimas entradas del diario solo con permiso: "Platicarlo con…" en el Diario (ya abierto con Face ID) o "Dejar que lea mi diario" en Conversar (pide Face ID). El permiso dura 15 minutos, no se guarda y se puede quitar.
+- Corrección: la memoria en la nube podía meter entradas del diario al chat sin Face ID; ahora se filtran mientras el diario está cerrado.
+
+### Respaldo
+- El archivo va cifrado (AES-GCM, PBKDF2 con sal aleatoria) con una contraseña elegida al guardarlo. Los respaldos sin cifrar de la 4.3.1 se siguen pudiendo restaurar.
+
 ## 4.3.1 — 2026-12-10
 
 ### Seguridad

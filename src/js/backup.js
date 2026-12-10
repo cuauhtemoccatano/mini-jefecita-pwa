@@ -3,10 +3,44 @@
  * el usuario guarda donde quiera (p. ej. iCloud Drive desde el menú Compartir).
  * Sirve aunque se pierda la Llave Maestra o se cambie de teléfono.
  *
- * El archivo NO va cifrado (si lo estuviera con la llave, perder la llave lo haría
- * inútil): la pantalla lo advierte.
+ * El archivo va cifrado con una contraseña que se elige al guardarlo (AES-GCM, llave
+ * derivada con PBKDF2 y sal aleatoria). Es independiente de la Llave Maestra: así sirve
+ * aunque esa se pierda, siempre que se recuerde la del respaldo.
  */
 const FORMAT = 'mini-jefecita-respaldo';
+const ENC_FORMAT = 'mini-jefecita-respaldo-cifrado';
+const ITERATIONS = 310000;
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function backupKey(password, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: ITERATIONS, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+  );
+}
+
+export async function encryptBackup(backup, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await backupKey(password, salt);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(backup)));
+  return { format: ENC_FORMAT, version: 1, exportedAt: backup.exportedAt, salt: b64(salt), iv: b64(iv), data: b64(data) };
+}
+
+export const isEncryptedBackup = (obj) => obj?.format === ENC_FORMAT;
+
+export async function decryptBackup(obj, password) {
+  try {
+    const key = await backupKey(password, unb64(obj.salt));
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(obj.iv) }, key, unb64(obj.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  } catch {
+    throw new Error('La contraseña del respaldo no es correcta.');
+  }
+}
 const STORE_KEY = 'mini-jefecita-storage';
 const LOCAL_KEYS = ['mqa_journal_entries', 'mqa_reminders', 'mqa_exercise_history'];
 

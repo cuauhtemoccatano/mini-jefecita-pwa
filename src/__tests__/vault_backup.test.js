@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateKey, checkNewKey } from '../js/vault_key';
-import { buildBackup, applyBackup } from '../js/backup';
+import { buildBackup, applyBackup, encryptBackup, decryptBackup, isEncryptedBackup } from '../js/backup';
+import { diaryForPrompt, filterDiaryMemories, diaryOpen } from '../js/diary';
 
 function memStorage(init = {}) {
   const m = new Map(Object.entries(init));
@@ -39,5 +40,35 @@ describe('respaldo', () => {
   });
   it('rechaza archivos ajenos', () => {
     expect(() => applyBackup({ foo: 1 }, memStorage())).toThrow('no es un respaldo');
+  });
+});
+
+describe('respaldo cifrado', () => {
+  it('cifra, no deja texto legible y descifra con la contraseña', async () => {
+    const backup = { format: 'mini-jefecita-respaldo', userData: { name: 'Cuau' }, local: { mqa_journal_entries: [{ text: 'secreto' }] } };
+    const enc = await encryptBackup(backup, 'luna-cobre-pino');
+    expect(isEncryptedBackup(enc)).toBe(true);
+    expect(JSON.stringify(enc)).not.toContain('secreto');
+    expect(await decryptBackup(enc, 'luna-cobre-pino')).toEqual(backup);
+    await expect(decryptBackup(enc, 'otra')).rejects.toThrow('no es correcta');
+  });
+});
+
+describe('diario y chat', () => {
+  it('no deja pasar memorias del diario si está cerrado', () => {
+    const mems = [{ type: 'journal', content: 'x' }, { type: 'chat', content: 'y' }];
+    expect(filterDiaryMemories(mems, false)).toEqual([{ type: 'chat', content: 'y' }]);
+    expect(filterDiaryMemories(mems, true)).toHaveLength(2);
+  });
+  it('el permiso vence', () => {
+    expect(diaryOpen(1000, 999)).toBe(true);
+    expect(diaryOpen(1000, 1001)).toBe(false);
+  });
+  it('arma el contexto con las últimas entradas', () => {
+    const entries = Array.from({ length: 8 }, (_, i) => ({ text: `entrada ${i}`, date: new Date(2026, 11, i + 1).toISOString() }));
+    const p = diaryForPrompt(entries);
+    expect(p).toContain('entrada 7');
+    expect(p).not.toContain('entrada 2');
+    expect(diaryForPrompt([])).toBe('');
   });
 });
