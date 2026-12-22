@@ -32,6 +32,42 @@ const DEFAULT_HEALTH = {
 const LEGACY_KEYS = ['user_settings', 'health_data'];
 const AI_LOADING_KEY = 'mqa_ai_loading'; // modelo cuya carga está en curso
 export const DIARY_ACCESS_MS = 15 * 60 * 1000;
+// Lo que la app aprende de este dispositivo al intentar cargar la IA (Safari no dice
+// el modelo de iPhone ni su RAM: se detecta por lo que pasa al cargar).
+export const GPU_FAILED_KEY = 'mqa_webgpu_failed';   // la GPU se trabó o cerró la app al preparar
+export const AI_UNAVAILABLE_KEY = 'mqa_ai_unavailable'; // tampoco funcionó sin GPU
+const AI_PROBE_V = 'mqa_ai_probe_v2';
+export const PREP_TIMEOUT_MS = 90 * 1000; // preparar el modelo ya descargado no debería tardar más
+let prepTimer = null;
+const clearPrepTimer = () => { clearTimeout(prepTimer); prepTimer = null; };
+
+/** Registra que la preparación falló con este modelo y modo (GPU o no). */
+function recordLoadFailure(modelId, device) {
+  if (device === 'webgpu') localStorage.setItem(GPU_FAILED_KEY, '1');
+  else {
+    const speeds = loadSpeeds();
+    speeds[modelId] = 0;
+    localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
+    localStorage.setItem(AI_UNAVAILABLE_KEY, '1');
+  }
+}
+
+/** Lo que la app puede usar aquí: lo que dice el navegador menos lo que ya falló. */
+export async function effectiveDevice() {
+  const device = await probeDevice();
+  const gpuFailed = !!localStorage.getItem(GPU_FAILED_KEY);
+  return { ...device, ...(gpuFailed ? { webgpu: false, f16: false } : {}), gpuFailed, gpuAvailable: device.webgpu };
+}
+
+/** Borra lo aprendido para volver a intentar desde cero (botón "Intentar otra vez"). */
+export function clearLoadFailures() {
+  localStorage.removeItem(GPU_FAILED_KEY);
+  localStorage.removeItem(AI_UNAVAILABLE_KEY);
+  const speeds = loadSpeeds();
+  for (const k of Object.keys(speeds)) if (speeds[k] === 0) delete speeds[k];
+  localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
+}
+
 const SPEEDS_KEY = 'mqa_model_speeds'; // tokens/s medidos por modelo (0 = cerró la app)
 
 export function loadSpeeds() {
@@ -173,22 +209,39 @@ export const useStore = create(
         try {
           const device = await probeDevice();
           const { deviceType } = device;
+          const mobile = deviceType === 'iphone' || deviceType === 'ipad' || deviceType === 'phone';
 
-          // Protección contra cierres de Safari por memoria: si la carga anterior de un
-          // modelo nunca terminó (la pestaña murió), se marca con velocidad 0 para que la
-          // elección automática no lo vuelva a intentar en este dispositivo.
+          // Hasta la 4.4.0 un cierre se anotaba como "modelo 0" aunque la culpa fuera de la
+          // GPU. En iPhone/iPad esos ceros eran de la GPU: se pasan al aviso nuevo.
+          if (!localStorage.getItem(AI_PROBE_V)) {
+            const speeds = loadSpeeds();
+            if (mobile && Object.values(speeds).some((v) => v === 0)) {
+              localStorage.setItem(GPU_FAILED_KEY, '1');
+              for (const k of Object.keys(speeds)) if (speeds[k] === 0) delete speeds[k];
+              localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
+            }
+            localStorage.setItem(AI_PROBE_V, '1');
+          }
+
+          // La carga anterior no terminó (Safari cerró la app o se trabó): se anota qué falló
           const crashed = localStorage.getItem(AI_LOADING_KEY);
           if (crashed) {
-            console.warn(`⚠️ MQA: ${crashed} no terminó de cargar la última vez; uso uno más ligero.`);
-            const speeds = loadSpeeds();
-            speeds[crashed] = 0;
-            localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
+            const [crashedId, crashedDevice = 'webgpu'] = crashed.split('|');
+            console.warn(`⚠️ MQA: ${crashedId} [${crashedDevice}] no terminó de cargar la última vez.`);
+            recordLoadFailure(crashedId, crashedDevice);
             localStorage.removeItem(AI_LOADING_KEY);
           }
-          const profile = pickProfile({ ...device, level: state.userData.brain, speeds: loadSpeeds() });
-          let candidates = profile.candidates;
-          // Elegido a mano y fue el que cerró la app: se salta esta vez
-          if (crashed && candidates.length > 1 && candidates[0].modelId === crashed) candidates = candidates.slice(1);
+
+          // Ya falló también sin GPU: no se insiste en cada apertura
+          if (localStorage.getItem(AI_UNAVAILABLE_KEY)) {
+            get().setAIState({ error: 'UNAVAILABLE', status: 'La IA no pudo cargar en este dispositivo', isReady: false });
+            return;
+          }
+
+          // Si la GPU se trabó antes, se usa el modo sin GPU (más lento pero estable)
+          const env = await effectiveDevice();
+          const profile = pickProfile({ ...env, level: state.userData.brain, speeds: loadSpeeds() });
+          const candidates = profile.candidates;
           const labelOf = (id) => candidates.find((c) => c.modelId === id)?.modelLabel || id;
           let current = candidates[0];
 
@@ -206,13 +259,25 @@ export const useStore = create(
               // Descarga terminada: lo que sigue (crear la sesión en GPU) es lo que puede
               // agotar la memoria. Sólo desde aquí cuenta como "cierre por memoria"; si
               // Safari mata la app en segundo plano a media descarga, no se baja de modelo.
-              if (data.progress >= 99 && data.totalMB > 100) localStorage.setItem(AI_LOADING_KEY, current.modelId);
+              if (data.progress >= 99 && data.totalMB > 100) {
+                localStorage.setItem(AI_LOADING_KEY, `${current.modelId}|${current.device}`);
+                // Si preparar se traba (pasa con la GPU de algunos iPhone), se corta y se
+                // reintenta sin GPU en vez de quedarse en 99% para siempre.
+                if (!prepTimer) prepTimer = setTimeout(() => {
+                  prepTimer = null;
+                  console.warn(`⚠️ MQA: ${current.modelId} [${current.device}] se trabó al preparar.`);
+                  localStorage.removeItem(AI_LOADING_KEY);
+                  recordLoadFailure(current.modelId, current.device);
+                  get().reloadAI();
+                }, PREP_TIMEOUT_MS);
+              }
               const size = data.totalMB ? ` · ${data.loadedMB}/${data.totalMB} MB` : '';
               const status = data.progress >= 99 ? `Preparando ${current.modelLabel}…` : `Descargando ${current.modelLabel}${size}`;
               get().setAIState({ status, progress: data.progress || 0 });
             }
             if (type === 'stats' && current?.modelId) saveSpeed(current.modelId, data.tps);
             if (type === 'ready') {
+              clearPrepTimer();
               localStorage.removeItem(AI_LOADING_KEY);
               resumeAttempts = 0;
               const model = data.device ? { ...current, ...data } : get().aiState.model;
@@ -220,6 +285,7 @@ export const useStore = create(
               console.log(`✨ MQA: ${model.modelLabel} listo vía ${model.device} (${model.dtype}) en ${deviceType}`);
             }
             if (type === 'error' && data?.context === 'init') {
+              clearPrepTimer();
               localStorage.removeItem(AI_LOADING_KEY);
               workerInstance.terminate();
               set({ worker: null });
@@ -253,6 +319,7 @@ export const useStore = create(
 
       // Cambiar de modelo (p. ej. desde Ajustes): termina el worker y vuelve a cargar
       reloadAI: () => {
+        clearPrepTimer();
         get().worker?.terminate();
         set({
           worker: null,
@@ -260,6 +327,12 @@ export const useStore = create(
           aiState: { isReady: false, isThinking: false, isGenerating: false, progress: 0, status: 'Inactiva', error: null, model: null },
         });
         return get().initAI();
+      },
+
+      // "Intentar otra vez" tras un fallo: olvida lo aprendido y prueba de nuevo con GPU
+      retryAI: () => {
+        clearLoadFailures();
+        return get().reloadAI();
       },
 
       resetState: () => set({

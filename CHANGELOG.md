@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.4.1 — 2026-12-22
+
+### IA en iPhone
+- Carga trabada en 99%: si preparar el modelo ya descargado tarda más de 90 s, se corta el worker, se anota que la GPU falló en este dispositivo y se reintenta sin GPU (WASM).
+- La detección es por dispositivo y por lo observado (Safari no expone modelo ni RAM): fallo con GPU → modo sin GPU; fallo también sin GPU → se deja de intentar en cada apertura y se ofrece "Intentar otra vez".
+- Antes, Automática volvía a elegir un modelo marcado "Cerró la app al cargar". Los ceros heredados en iPhone/iPad se migran a "la GPU falló".
+- Ajustes → Inteligencia avisa del modo sin GPU y permite probar otra vez con GPU.
+
+### Diseño
+- Franja vacía bajo la barra inferior en la PWA instalada (WebKit 313800): el marco toma la altura de la pantalla en modo app de iOS.
+
 ## 4.4.0 — 2026-12-10
 
 ### Diario y chat

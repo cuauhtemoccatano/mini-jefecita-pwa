@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import './assets/css/main.css';
 
 import App from './App';
+import { installViewportFix } from './js/viewport_fix.js';
+
+installViewportFix();
 import { checkForUpdate, watchForUpdates } from './js/update_guard.js';
 
 const init = async () => {

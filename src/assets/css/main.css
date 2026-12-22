@@ -50,7 +50,7 @@
 }
 
 @layer base {
-  html, body, #mqa-react-root { height: 100%; }
+  html, body, #mqa-react-root { height: var(--app-h, 100%); }
 
   body {
     margin: 0;
@@ -93,7 +93,11 @@
 @layer components {
   /* ------------------------------ Shell ------------------------------ */
   .app-shell {
-    height: 100dvh;
+    /* En la PWA instalada de iOS, 100dvh no cuenta la barra de estado y deja un hueco
+       abajo. Fijar el contenedor a los bordes ocupa toda la pantalla. */
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: var(--app-h, 100dvh);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
@@ -299,6 +303,8 @@
   .typing span:nth-child(3) { animation-delay: 0.3s; }
   @keyframes typing { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 
+  /* Capas a pantalla completa (Ajustes, bienvenida): misma altura que el marco */
+  .app-frame { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100dvh); }
   .sheet-backdrop { background: rgba(5, 5, 8, 0.6); }
   .sheet {
     background: var(--ink);

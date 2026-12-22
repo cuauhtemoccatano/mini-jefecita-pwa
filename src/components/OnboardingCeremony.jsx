@@ -75,7 +75,7 @@ export default function OnboardingCeremony() {
   const name = aiName.trim();
 
   return (
-    <main className="fixed inset-0 flex flex-col bg-ink" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }}>
+    <main className="app-frame flex flex-col bg-ink" style={{ paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }}>
       <div className="flex h-14 items-center px-3">
         {(step === 2 || step === 3) && !busy && (
           <button className="icon-btn" aria-label="Atrás" onClick={() => { setRecovering(false); setStep(step - 1); }}>

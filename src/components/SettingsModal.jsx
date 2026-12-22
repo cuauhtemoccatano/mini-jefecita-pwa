@@ -6,8 +6,8 @@ import { unlockVault, hasVaultKey } from '../js/crypto_engine.js';
 import { syncProfile, getDeviceId, isSupabaseConfigured } from '../js/rag_engine.js';
 import { shortcutConfig } from '../js/phone_sync.js';
 import { buildBackup, applyBackup, saveBackupFile, encryptBackup, decryptBackup, isEncryptedBackup } from '../js/backup.js';
-import { MODELS, pickProfile, probeDevice, resolveChoice } from '../js/device_profile.js';
-import { loadSpeeds } from '../js/store/useStore';
+import { MODELS, pickProfile, resolveChoice } from '../js/device_profile.js';
+import { loadSpeeds, effectiveDevice } from '../js/store/useStore';
 
 // Campos que este panel puede editar. Nunca se reescribe chatHistory, etc.
 const EDITABLE = ['name', 'jadeName', 'auraColor', 'auraPreset', 'brain'];
@@ -185,6 +185,7 @@ export default function SettingsModal({ isOpen, onClose }) {
   const userData = useStore((s) => s.userData);
   const setUserData = useStore((s) => s.setUserData);
   const reloadAI = useStore((s) => s.reloadAI);
+  const retryAI = useStore((s) => s.retryAI);
   const aiState = useStore((s) => s.aiState);
   const facts = useStore((s) => s.userData.facts) || NO_FACTS;
   const addFacts = useStore((s) => s.addFacts);
@@ -202,10 +203,10 @@ export default function SettingsModal({ isOpen, onClose }) {
     const current = pickEditable(useStore.getState().userData);
     current.brain = resolveChoice(current.brain);
     setForm(current);
-    probeDevice().then((env) => {
+    effectiveDevice().then((env) => {
       const speeds = loadSpeeds();
       const auto = pickProfile({ ...env, speeds });
-      setDevice({ rated: auto.rated, recommended: auto.modelKey, speeds });
+      setDevice({ rated: auto.rated, recommended: auto.modelKey, speeds, gpuFailed: env.gpuFailed && env.gpuAvailable });
     });
     setVaultKey('');
     setVaultMsg('');
@@ -254,7 +255,7 @@ export default function SettingsModal({ isOpen, onClose }) {
   const recommended = device && MODELS[device.recommended];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center md:p-6" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div className="app-frame z-40 flex items-end justify-center md:items-center md:p-6" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <button className="sheet-backdrop enter absolute inset-0" aria-label="Cerrar ajustes" onClick={onClose} />
       <div className="sheet enter relative flex max-h-[92dvh] w-full max-w-[520px] flex-col">
         <header className="flex items-center justify-between px-5 pb-2 pt-4">
@@ -325,6 +326,12 @@ export default function SettingsModal({ isOpen, onClose }) {
                 );
               })}
             </div>
+            {device?.gpuFailed && (
+              <div className="mt-2 px-1 text-[13px] text-fg-2">
+                La GPU de este dispositivo se trabó al preparar la IA, así que uso el modo sin GPU: carga más lento pero no se traba.{' '}
+                <button type="button" className="text-accent underline" onClick={() => { retryAI(); onClose(); }}>Probar otra vez con GPU</button>
+              </div>
+            )}
           </Section>
 
           <Section title="Lo que recuerdo de ti"

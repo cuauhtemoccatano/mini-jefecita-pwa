@@ -17,7 +17,8 @@ function useAIStatusLine() {
     if (a.error) return 'No pude despertar. Toca para reintentar.';
     if (a.isGenerating) return 'Escribiendo…';
     if (a.isReady) return 'Aquí estoy';
-    if (a.progress > 0 && a.progress < 100) return `Despertando · ${Math.round(a.progress)}%`;
+    if (a.progress >= 99) return 'Preparándose…';
+    if (a.progress > 0) return `Despertando · ${Math.round(a.progress)}%`;
     return 'Despertando…';
   });
 }
@@ -33,7 +34,7 @@ export default function Header({ onOpenSettings }) {
   const hasChat = useStore((s) => s.userData.chatHistory.length > 0);
   const clearChatHistory = useStore((s) => s.clearChatHistory);
   const setView = useStore((s) => s.setView);
-  const reloadAI = useStore((s) => s.reloadAI);
+  const retryAI = useStore((s) => s.retryAI);
   const aiError = useStore((s) => !!s.aiState.error);
   const status = useAIStatusLine();
 
@@ -53,7 +54,7 @@ export default function Header({ onOpenSettings }) {
           <Orb size={36} />
           <button
             className="min-w-0 flex-1 text-left"
-            onClick={aiError ? () => reloadAI() : undefined}
+            onClick={aiError ? () => retryAI() : undefined}
             disabled={!aiError}
           >
             <span className="block truncate font-round text-[17px] font-semibold leading-tight">{jadeName}</span>

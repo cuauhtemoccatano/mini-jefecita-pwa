@@ -12,7 +12,8 @@ export default function ChatView() {
   const name = useStore((s) => s.userData.name);
   const jadeName = useStore((s) => s.userData.jadeName);
   const history = useStore((s) => s.userData.chatHistory);
-  const reloadAI = useStore((s) => s.reloadAI);
+  const retryAI = useStore((s) => s.retryAI);
+  const aiStatus = useStore((s) => s.aiState.status);
   const { isReady, isGenerating, progress, error, initAI, generate } = useAI();
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(null); // null = sin respuesta en curso
@@ -124,20 +125,28 @@ export default function ChatView() {
           {!isReady && !error && (
             <div className="mx-auto mt-4 w-full max-w-[300px] text-center">
               <p className="text-[14px] text-fg-2">
-                Despertando a {jadeName}{progress > 0 && progress < 100 ? ` · ${Math.round(progress)}%` : '…'}
+                {progress >= 99 ? aiStatus : <>Despertando a {jadeName}{progress > 0 ? ` · ${Math.round(progress)}%` : '…'}</>}
               </p>
               <div className="mt-2 h-1 overflow-hidden rounded-full bg-raised">
                 <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${progress || 4}%` }} />
               </div>
-              <p className="mt-2 text-[13px] text-fg-3">La primera vez tarda unos minutos. Después queda guardada en tu dispositivo.</p>
+              <p className="mt-2 text-[13px] text-fg-3">
+                {progress >= 99
+                  ? 'Ya está descargada. Prepararla puede tardar hasta un minuto; no cierres la app.'
+                  : 'La primera vez tarda unos minutos. Después queda guardada en tu dispositivo.'}
+              </p>
             </div>
           )}
 
           {error && (
             <div className="mx-auto mt-4 max-w-[320px] text-center" role="alert">
               <p className="text-[15px]">No pude despertar a {jadeName}.</p>
-              <p className="mt-1 text-[13px] text-fg-2">Puede que el dispositivo se haya quedado sin memoria. Cierra otras apps y vuelve a intentar.</p>
-              <button className="btn-quiet mt-3" onClick={() => reloadAI()}>Intentar otra vez</button>
+              <p className="mt-1 text-[13px] text-fg-2">
+                {error === 'UNAVAILABLE'
+                  ? 'Probé con y sin GPU y este dispositivo no la pudo cargar. El resto de la app funciona igual.'
+                  : 'Puede que el dispositivo se haya quedado sin memoria. Cierra otras apps y vuelve a intentar.'}
+              </p>
+              <button className="btn-quiet mt-3" onClick={() => retryAI()}>Intentar otra vez</button>
             </div>
           )}
 

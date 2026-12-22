@@ -1,8 +1,7 @@
 {
   "notes": [
-    "Platica tu diario: desde el Diario toca \"Platicarlo\" y tu compañera lo comenta",
-    "En Conversar, tu compañera solo lee el diario si la dejas con Face ID, y por 15 minutos",
-    "El respaldo ahora va cifrado con una contraseña que tú eliges",
-    "Llave Maestra más segura, con un botón que crea una por ti"
+    "Si la IA se traba al prepararse, ya no se queda en 99%: después de un minuto y medio cambia sola a un modo sin GPU",
+    "La app aprende qué funciona en cada dispositivo y deja de insistir con lo que falló",
+    "Se quitó la franja vacía debajo de la barra de abajo en el iPhone"
   ]
 }
