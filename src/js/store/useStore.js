@@ -265,8 +265,11 @@ export const useStore = create(
           // Una versión nueva puede traer el arreglo: se olvida lo que falló con la anterior
           const failVersion = localStorage.getItem(AI_FAIL_VERSION_KEY);
           if (failVersion && failVersion !== __APP_VERSION__) {
-            aiLog(`Versión nueva (${__APP_VERSION__}): se vuelve a intentar desde cero`);
+            aiLog(`Versión nueva (${__APP_VERSION__}): se vuelve a intentar`);
+            // Lo de la GPU es de Safari, no de la app: se conserva para no esperar 90 s otra vez
+            const gpuFailed = localStorage.getItem(GPU_FAILED_KEY);
             clearLoadFailures();
+            if (gpuFailed) localStorage.setItem(GPU_FAILED_KEY, gpuFailed);
             localStorage.removeItem(AI_FAIL_VERSION_KEY);
           }
 
