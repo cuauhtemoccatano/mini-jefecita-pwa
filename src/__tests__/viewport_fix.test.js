@@ -15,3 +15,16 @@ describe('altura del marco en la PWA de iOS', () => {
     expect(frameHeight({ ...base, portrait: false, innerHeight: 400 })).toBe(430);
   });
 });
+
+import { retryDue } from '../js/store/useStore';
+describe('reintento automático de la IA', () => {
+  const min = 60 * 1000;
+  it('espera cada vez más', () => {
+    expect(retryDue(null)).toBe(true);
+    expect(retryDue({ n: 1, at: 0 }, 20 * min)).toBe(false);
+    expect(retryDue({ n: 1, at: 0 }, 30 * min)).toBe(true);
+    expect(retryDue({ n: 2, at: 0 }, 60 * min)).toBe(false);
+    expect(retryDue({ n: 9, at: 0 }, 1000 * min)).toBe(false);
+    expect(retryDue({ n: 9, at: 0 }, 1440 * min)).toBe(true);
+  });
+});

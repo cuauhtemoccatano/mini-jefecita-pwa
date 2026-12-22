@@ -45,6 +45,7 @@ const clearPrepTimer = () => { clearTimeout(prepTimer); prepTimer = null; };
 
 /** Registra que la preparación falló con este modelo y modo (GPU o no). */
 function recordLoadFailure(modelId, device) {
+  localStorage.setItem(AI_FAIL_VERSION_KEY, __APP_VERSION__);
   if (device === 'webgpu') localStorage.setItem(GPU_FAILED_KEY, '1');
   else {
     const speeds = loadSpeeds();
@@ -73,10 +74,24 @@ export function aiLog(text) {
   } catch { /* sin almacenamiento */ }
 }
 
+// Reintento automático cuando la IA ya falló en este dispositivo: cada vez espera más
+// (30 min, 2 h, 8 h, luego 1 día) para no repetir el mismo fallo en bucle. Una versión
+// nueva de la app borra lo aprendido, porque puede traer el arreglo.
+const AI_RETRY_KEY = 'mqa_ai_retry';     // { n, at } reintentos automáticos hechos
+const AI_FAIL_VERSION_KEY = 'mqa_ai_fail_version';
+const RETRY_WAIT_MS = [30, 120, 480, 1440].map((m) => m * 60 * 1000);
+
+export function retryDue(retry, now = Date.now()) {
+  if (!retry) return true;
+  const wait = RETRY_WAIT_MS[Math.min(Math.max((retry.n || 1) - 1, 0), RETRY_WAIT_MS.length - 1)];
+  return now - retry.at >= wait;
+}
+
 /** Borra lo aprendido para volver a intentar desde cero (botón "Intentar otra vez"). */
 export function clearLoadFailures() {
   localStorage.removeItem(GPU_FAILED_KEY);
   localStorage.removeItem(AI_UNAVAILABLE_KEY);
+  localStorage.removeItem(AI_RETRY_KEY);
   const speeds = loadSpeeds();
   for (const k of Object.keys(speeds)) if (speeds[k] === 0) delete speeds[k];
   localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
@@ -247,11 +262,28 @@ export const useStore = create(
             localStorage.removeItem(AI_LOADING_KEY);
           }
 
-          // Ya falló también sin GPU: no se insiste en cada apertura
+          // Una versión nueva puede traer el arreglo: se olvida lo que falló con la anterior
+          const failVersion = localStorage.getItem(AI_FAIL_VERSION_KEY);
+          if (failVersion && failVersion !== __APP_VERSION__) {
+            aiLog(`Versión nueva (${__APP_VERSION__}): se vuelve a intentar desde cero`);
+            clearLoadFailures();
+            localStorage.removeItem(AI_FAIL_VERSION_KEY);
+          }
+
+          // Ya falló también sin GPU: se reintenta sola, cada vez con más espera
           if (localStorage.getItem(AI_UNAVAILABLE_KEY)) {
-            aiLog('No se intenta: ya falló con y sin GPU en este dispositivo');
-            get().setAIState({ error: 'UNAVAILABLE', status: 'La IA no pudo cargar en este dispositivo', isReady: false });
-            return;
+            let retry = null;
+            try { retry = JSON.parse(localStorage.getItem(AI_RETRY_KEY)); } catch { /* vacío */ }
+            if (!retryDue(retry)) {
+              aiLog('Esperando para reintentar sola');
+              get().setAIState({ error: 'UNAVAILABLE', status: 'La IA no pudo cargar; lo intento de nuevo más tarde', isReady: false });
+              return;
+            }
+            const n = (retry?.n || 0) + 1;
+            aiLog(`Reintento automático #${n}`);
+            localStorage.removeItem(AI_UNAVAILABLE_KEY);
+            localStorage.removeItem(GPU_FAILED_KEY);
+            localStorage.setItem(AI_RETRY_KEY, JSON.stringify({ n, at: Date.now() }));
           }
 
           // Si la GPU se trabó antes, se usa el modo sin GPU (más lento pero estable)
@@ -288,16 +320,25 @@ export const useStore = create(
                   recordLoadFailure(current.modelId, current.device);
                   get().reloadAI();
                 }, current.device === 'webgpu' ? PREP_TIMEOUT_MS : PREP_TIMEOUT_WASM_MS);
-                if (!get().aiState._prepLogged) { aiLog(`Descarga completa (${data.totalMB} MB); preparando`); get().setAIState({ _prepLogged: true }); }
+                if (!get().aiState._prepLogged) {
+                  aiLog(`Descarga completa (${data.totalMB} MB); preparando`);
+                  get().setAIState({
+                    _prepLogged: true,
+                    prepStartedAt: Date.now(),
+                    prepLimitMs: current.device === 'webgpu' ? PREP_TIMEOUT_MS : PREP_TIMEOUT_WASM_MS,
+                  });
+                }
               }
               const size = data.totalMB ? ` · ${data.loadedMB}/${data.totalMB} MB` : '';
-              const status = data.progress >= 99 ? `Preparando ${current.modelLabel}…` : `Descargando ${current.modelLabel}${size}`;
+              const mode = current.device === 'webgpu' ? 'con GPU' : 'sin GPU';
+              const status = data.progress >= 99 ? `Preparando ${current.modelLabel} (${mode})` : `Descargando ${current.modelLabel}${size}`;
               get().setAIState({ status, progress: data.progress || 0 });
             }
             if (type === 'log') aiLog(data);
             if (type === 'stats' && current?.modelId) saveSpeed(current.modelId, data.tps);
             if (type === 'ready') {
               clearPrepTimer();
+              localStorage.removeItem(AI_RETRY_KEY);
               aiLog(`Lista: ${current.modelId} [${data.device || current.device}]`);
               localStorage.removeItem(AI_LOADING_KEY);
               resumeAttempts = 0;
@@ -403,3 +444,17 @@ export const useStore = create(
     }
   )
 );
+
+// Si la app queda abierta (o vuelve al frente) cuando ya toca reintentar, se reintenta sola
+if (typeof document !== 'undefined') {
+  const maybeRetry = () => {
+    if (document.visibilityState !== 'visible') return;
+    const { aiState, worker, reloadAI } = useStore.getState();
+    if (aiState.error !== 'UNAVAILABLE' || worker) return;
+    let retry = null;
+    try { retry = JSON.parse(localStorage.getItem(AI_RETRY_KEY)); } catch { /* vacío */ }
+    if (retryDue(retry)) reloadAI();
+  };
+  document.addEventListener('visibilitychange', maybeRetry);
+  setInterval(maybeRetry, 5 * 60 * 1000);
+}

@@ -1,7 +1,8 @@
 {
   "notes": [
-    "Arreglado: con Ajustes abierto, la barra de abajo ya no salta hacia arriba",
-    "Arreglado: un error al preparar la IA ya no se muestra como \"Descarga en pausa\"",
-    "Nuevo en Ajustes → Inteligencia: \"Ver detalles de la carga\", para saber qué pasó si la IA no carga"
+    "Arreglado: en iPhone la IA fallaba al terminar de descargarse (\"Blob loading failed\"); ahora se arma por partes",
+    "Mientras se prepara la IA ves qué modelo, si usa GPU y cuánto tiempo lleva",
+    "La IA se reintenta sola si no carga: no tienes que tocar nada",
+    "Cada versión nueva vuelve a probar desde cero lo que falló antes"
   ]
 }

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.4.3 — 2026-12-22
+
+- "Blob loading failed" en iPhone (bitácora del 15 Pro Max): el fetch reanudable unía ~100 partes en un solo Blob de 786 MB y Safari no podía leerlo. Ahora devuelve un flujo que lee parte por parte desde Cache Storage.
+- Indicador de preparación: modelo, modo (con/sin GPU), tiempo transcurrido y barra en movimiento (sin porcentaje inventado: esa fase no reporta avance).
+- Reintento automático de la IA cuando ya falló con y sin GPU: espera 30 min, 2 h, 8 h y luego 1 día entre intentos (al abrir, al volver al frente o cada 5 min con la app abierta). Antes se quedaba parada hasta tocar "Intentar otra vez".
+- Una versión nueva de la app olvida los fallos anotados con la anterior y prueba desde cero.
+
 ## 4.4.2 — 2026-12-22
 
 - Ajustes abierto rompía el diseño (la barra inferior subía bajo el encabezado): `.app-shell > :not(.ambient)` forzaba `position: relative` sobre la capa de Ajustes.

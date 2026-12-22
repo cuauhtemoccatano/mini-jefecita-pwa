@@ -85,23 +85,33 @@ export function createResumableFetch(baseFetch, onProgress = () => {}, { retryDe
     }
 
     const count = partCount(total);
-    const blobs = [];
+    // 1) Asegurar que todas las partes estén guardadas (sólo se bajan las que faltan)
     let loaded = 0;
     for (let i = 0; i < count; i++) {
-      let res = i === 0 ? first : await cache.match(keyFor(i));
-      let blob = res ? await res.blob() : null;
-      if (!blob) {
-        const start = i * CHUNK;
-        const end = Math.min(total, start + CHUNK) - 1;
-        ({ blob } = await fetchPart(baseFetch, url, start, end, retryDelay));
+      const start = i * CHUNK;
+      const size = Math.min(total, start + CHUNK) - start;
+      const have = i === 0 || (await cache.match(keyFor(i)));
+      if (!have) {
+        const { blob } = await fetchPart(baseFetch, url, start, start + size - 1, retryDelay);
         await cache.put(keyFor(i), new Response(blob, { headers: { 'x-total': String(total) } }));
       }
-      blobs.push(blob);
-      loaded += blob.size;
+      loaded += size;
       onProgress(file, loaded, total);
     }
 
-    return new Response(new Blob(blobs), {
+    // 2) Entregar el archivo como flujo, parte por parte. Antes se unían todas en un solo
+    //    Blob de cientos de MB y Safari en iPhone fallaba al leerlo ("Blob loading failed").
+    let i = 0;
+    const body = new ReadableStream({
+      async pull(controller) {
+        if (i >= count) { controller.close(); return; }
+        const res = i === 0 ? first.clone() : await cache.match(keyFor(i));
+        if (!res) { controller.error(new Error('Parte incompleta')); return; }
+        controller.enqueue(new Uint8Array(await res.arrayBuffer()));
+        i++;
+      },
+    });
+    return new Response(body, {
       status: 200,
       headers: { 'content-length': String(total), 'content-type': 'application/octet-stream' },
     });

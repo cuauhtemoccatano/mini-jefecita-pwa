@@ -15,6 +15,18 @@ export default function ChatView() {
   const retryAI = useStore((s) => s.retryAI);
   const aiStatus = useStore((s) => s.aiState.status);
   const { isReady, isGenerating, progress, error, initAI, generate } = useAI();
+  const prepStartedAt = useStore((s) => s.aiState.prepStartedAt);
+  const prepLimitMs = useStore((s) => s.aiState.prepLimitMs);
+  const [tick, setTick] = useState(0);
+  const preparing = !isReady && !error && progress >= 99 && !!prepStartedAt;
+  useEffect(() => {
+    if (!preparing) return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [preparing]);
+  const prepSecs = preparing ? Math.max(0, Math.floor((Date.now() - prepStartedAt) / 1000)) : 0;
+  const fmtSecs = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+  void tick;
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(null); // null = sin respuesta en curso
   const [sendError, setSendError] = useState(null);
@@ -125,13 +137,19 @@ export default function ChatView() {
           {!isReady && !error && (
             <div className="mx-auto mt-4 w-full max-w-[300px] text-center">
               <p className="text-[14px] text-fg-2">
-                {progress >= 99 ? aiStatus : <>Despertando a {jadeName}{progress > 0 ? ` · ${Math.round(progress)}%` : '…'}</>}
+                {preparing
+                  ? <>{aiStatus} · {fmtSecs(prepSecs)}</>
+                  : progress >= 99 ? aiStatus : <>Despertando a {jadeName}{progress > 0 ? ` · ${Math.round(progress)}%` : '…'}</>}
               </p>
               <div className="mt-2 h-1 overflow-hidden rounded-full bg-raised">
-                <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${progress || 4}%` }} />
+                {preparing
+                  ? <div className="prep-bar h-full w-1/3 rounded-full bg-primary" />
+                  : <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${progress || 4}%` }} />}
               </div>
               <p className="mt-2 text-[13px] text-fg-3">
-                {progress >= 99
+                {preparing
+                  ? `Ya está descargada. Ahora la preparo en tu dispositivo; si pasan ${fmtSecs(Math.round(prepLimitMs / 1000))} sin terminar, pruebo de otra forma. No cierres la app.`
+                  : progress >= 99
                   ? 'Ya está descargada. Prepararla puede tardar hasta un minuto; no cierres la app.'
                   : 'La primera vez tarda unos minutos. Después queda guardada en tu dispositivo.'}
               </p>
@@ -143,7 +161,7 @@ export default function ChatView() {
               <p className="text-[15px]">No pude despertar a {jadeName}.</p>
               <p className="mt-1 text-[13px] text-fg-2">
                 {error === 'UNAVAILABLE'
-                  ? 'Probé con y sin GPU y este dispositivo no la pudo cargar. El resto de la app funciona igual.'
+                  ? 'Esta vez no cargó. Lo vuelvo a intentar sola en un rato; el resto de la app funciona igual.'
                   : 'Puede que el dispositivo se haya quedado sin memoria. Cierra otras apps y vuelve a intentar.'}
               </p>
               <button className="btn-quiet mt-3" onClick={() => retryAI()}>Intentar otra vez</button>
