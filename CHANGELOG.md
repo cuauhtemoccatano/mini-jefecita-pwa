@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.4.2 — 2026-12-22
+
+- Ajustes abierto rompía el diseño (la barra inferior subía bajo el encabezado): `.app-shell > :not(.ambient)` forzaba `position: relative` sobre la capa de Ajustes.
+- La IA mostraba "Descarga en pausa" con la app al frente: cualquier `TypeError` contaba como corte de red y se reintentaba en bucle hasta rendirse. Ahora sólo cuenta un fallo de la descarga (marcado por el fetch reanudable), y nunca después de terminarla.
+- Un error real al preparar pasa al siguiente modo (GPU → sin GPU) y se anota.
+- Sin GPU, el límite para preparar sube a 4 minutos.
+- Bitácora de carga en Ajustes → Inteligencia → "Ver detalles de la carga" (modelo, modo, errores; sin datos personales).
+
 ## 4.4.1 — 2026-12-22
 
 ### IA en iPhone

@@ -1,7 +1,7 @@
 {
   "notes": [
-    "Si la IA se traba al prepararse, ya no se queda en 99%: después de un minuto y medio cambia sola a un modo sin GPU",
-    "La app aprende qué funciona en cada dispositivo y deja de insistir con lo que falló",
-    "Se quitó la franja vacía debajo de la barra de abajo en el iPhone"
+    "Arreglado: con Ajustes abierto, la barra de abajo ya no salta hacia arriba",
+    "Arreglado: un error al preparar la IA ya no se muestra como \"Descarga en pausa\"",
+    "Nuevo en Ajustes → Inteligencia: \"Ver detalles de la carga\", para saber qué pasó si la IA no carga"
   ]
 }

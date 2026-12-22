@@ -47,6 +47,8 @@ async function fetchPart(baseFetch, url, start, end, baseDelay = 1000) {
       if (attempt < RETRIES - 1) await sleep(Math.min(baseDelay * 2 ** attempt, 15000));
     }
   }
+  // Marca: es un corte de red, no un problema del modelo (el worker lo usa para pausar)
+  if (lastError && typeof lastError === 'object') lastError.mqaNetwork = true;
   throw lastError;
 }
 

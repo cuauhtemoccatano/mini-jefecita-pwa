@@ -7,7 +7,7 @@ import { syncProfile, getDeviceId, isSupabaseConfigured } from '../js/rag_engine
 import { shortcutConfig } from '../js/phone_sync.js';
 import { buildBackup, applyBackup, saveBackupFile, encryptBackup, decryptBackup, isEncryptedBackup } from '../js/backup.js';
 import { MODELS, pickProfile, resolveChoice } from '../js/device_profile.js';
-import { loadSpeeds, effectiveDevice } from '../js/store/useStore';
+import { loadSpeeds, effectiveDevice, AI_LOG_KEY } from '../js/store/useStore';
 
 // Campos que este panel puede editar. Nunca se reescribe chatHistory, etc.
 const EDITABLE = ['name', 'jadeName', 'auraColor', 'auraPreset', 'brain'];
@@ -149,6 +149,37 @@ function BackupSection() {
       )}
       {msg && <p className="mt-2 px-1 text-[14px] text-accent" role="status">{msg}</p>}
     </Section>
+  );
+}
+
+/** Bitácora de la carga de la IA, para mandar en una captura si algo falla. */
+function AILogDetails() {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  let lines = [];
+  try { lines = JSON.parse(localStorage.getItem(AI_LOG_KEY) || '[]'); } catch { /* vacío */ }
+  const aiState = useStore((s) => s.aiState);
+  const header = [
+    `Versión ${__APP_VERSION__} · ${navigator.userAgent.match(/(iPhone|iPad|Macintosh)[^;)]*/)?.[0] || 'otro'}`,
+    `Estado: ${aiState.status}${aiState.error ? ` · ${aiState.error}` : ''}`,
+    `GPU: ${'gpu' in navigator ? 'sí' : 'no'} · Falló GPU antes: ${localStorage.getItem('mqa_webgpu_failed') ? 'sí' : 'no'}`,
+  ];
+  const text = [...header, '', 'Lo más reciente primero:', ...(lines.length ? [...lines].reverse() : ['(sin eventos)'])].join('\n');
+  return (
+    <div className="mt-2 px-1">
+      <button type="button" className="text-[13px] text-fg-3 underline" onClick={() => setOpen((v) => !v)}>
+        {open ? 'Ocultar detalles de la carga' : 'Ver detalles de la carga'}
+      </button>
+      {open && (
+        <div className="mt-2 rounded-2xl bg-raised p-3">
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-snug text-fg-2">{text}</pre>
+          <button type="button" className="btn-quiet mt-2 !min-h-9 text-[13px]"
+            onClick={async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { /* sin portapapeles */ } }}>
+            {copied ? 'Copiado' : 'Copiar detalles'}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -326,6 +357,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                 );
               })}
             </div>
+            <AILogDetails />
             {device?.gpuFailed && (
               <div className="mt-2 px-1 text-[13px] text-fg-2">
                 La GPU de este dispositivo se trabó al preparar la IA, así que uso el modo sin GPU: carga más lento pero no se traba.{' '}

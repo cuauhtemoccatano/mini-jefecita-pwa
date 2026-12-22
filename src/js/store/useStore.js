@@ -37,7 +37,9 @@ export const DIARY_ACCESS_MS = 15 * 60 * 1000;
 export const GPU_FAILED_KEY = 'mqa_webgpu_failed';   // la GPU se trabó o cerró la app al preparar
 export const AI_UNAVAILABLE_KEY = 'mqa_ai_unavailable'; // tampoco funcionó sin GPU
 const AI_PROBE_V = 'mqa_ai_probe_v2';
-export const PREP_TIMEOUT_MS = 90 * 1000; // preparar el modelo ya descargado no debería tardar más
+// Preparar el modelo ya descargado no debería tardar más (sin GPU, en CPU, es más lento)
+export const PREP_TIMEOUT_MS = 90 * 1000;
+const PREP_TIMEOUT_WASM_MS = 240 * 1000;
 let prepTimer = null;
 const clearPrepTimer = () => { clearTimeout(prepTimer); prepTimer = null; };
 
@@ -57,6 +59,18 @@ export async function effectiveDevice() {
   const device = await probeDevice();
   const gpuFailed = !!localStorage.getItem(GPU_FAILED_KEY);
   return { ...device, ...(gpuFailed ? { webgpu: false, f16: false } : {}), gpuFailed, gpuAvailable: device.webgpu };
+}
+
+// Bitácora corta de la carga de la IA, para diagnosticar en el dispositivo real
+// (Ajustes → Inteligencia → Detalles). Sin datos personales: sólo modelo, modo y errores.
+export const AI_LOG_KEY = 'mqa_ai_log';
+export function aiLog(text) {
+  try {
+    const list = JSON.parse(localStorage.getItem(AI_LOG_KEY) || '[]');
+    const t = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    list.push(`${t} ${text}`);
+    localStorage.setItem(AI_LOG_KEY, JSON.stringify(list.slice(-25)));
+  } catch { /* sin almacenamiento */ }
 }
 
 /** Borra lo aprendido para volver a intentar desde cero (botón "Intentar otra vez"). */
@@ -228,12 +242,14 @@ export const useStore = create(
           if (crashed) {
             const [crashedId, crashedDevice = 'webgpu'] = crashed.split('|');
             console.warn(`⚠️ MQA: ${crashedId} [${crashedDevice}] no terminó de cargar la última vez.`);
+            aiLog(`La carga anterior de ${crashedId} [${crashedDevice}] no terminó (la app se cerró o se trabó)`);
             recordLoadFailure(crashedId, crashedDevice);
             localStorage.removeItem(AI_LOADING_KEY);
           }
 
           // Ya falló también sin GPU: no se insiste en cada apertura
           if (localStorage.getItem(AI_UNAVAILABLE_KEY)) {
+            aiLog('No se intenta: ya falló con y sin GPU en este dispositivo');
             get().setAIState({ error: 'UNAVAILABLE', status: 'La IA no pudo cargar en este dispositivo', isReady: false });
             return;
           }
@@ -251,6 +267,7 @@ export const useStore = create(
             const { type, data } = e.data;
             if (type === 'loading') {
               current = { ...current, ...data, modelLabel: labelOf(data.modelId) };
+              aiLog(`Cargando ${data.modelId} [${data.device}/${data.dtype}]`);
               get().setAIState({ model: current, progress: 0, status: `Preparando ${current.modelLabel}…` });
             }
             if (type === 'progress') {
@@ -266,18 +283,22 @@ export const useStore = create(
                 if (!prepTimer) prepTimer = setTimeout(() => {
                   prepTimer = null;
                   console.warn(`⚠️ MQA: ${current.modelId} [${current.device}] se trabó al preparar.`);
+                  aiLog(`Se trabó al preparar ${current.modelId} [${current.device}]: se corta`);
                   localStorage.removeItem(AI_LOADING_KEY);
                   recordLoadFailure(current.modelId, current.device);
                   get().reloadAI();
-                }, PREP_TIMEOUT_MS);
+                }, current.device === 'webgpu' ? PREP_TIMEOUT_MS : PREP_TIMEOUT_WASM_MS);
+                if (!get().aiState._prepLogged) { aiLog(`Descarga completa (${data.totalMB} MB); preparando`); get().setAIState({ _prepLogged: true }); }
               }
               const size = data.totalMB ? ` · ${data.loadedMB}/${data.totalMB} MB` : '';
               const status = data.progress >= 99 ? `Preparando ${current.modelLabel}…` : `Descargando ${current.modelLabel}${size}`;
               get().setAIState({ status, progress: data.progress || 0 });
             }
+            if (type === 'log') aiLog(data);
             if (type === 'stats' && current?.modelId) saveSpeed(current.modelId, data.tps);
             if (type === 'ready') {
               clearPrepTimer();
+              aiLog(`Lista: ${current.modelId} [${data.device || current.device}]`);
               localStorage.removeItem(AI_LOADING_KEY);
               resumeAttempts = 0;
               const model = data.device ? { ...current, ...data } : get().aiState.model;
@@ -286,6 +307,7 @@ export const useStore = create(
             }
             if (type === 'error' && data?.context === 'init') {
               clearPrepTimer();
+              aiLog(`${data.retryable ? 'Pausa' : 'Error'}: ${String(data.message).slice(0, 160)}`);
               localStorage.removeItem(AI_LOADING_KEY);
               workerInstance.terminate();
               set({ worker: null });
@@ -293,14 +315,17 @@ export const useStore = create(
                 // La descarga se cortó (segundo plano o sin red). Lo descargado se guarda
                 // por partes: se reanuda sola al volver a la app o al recuperar la red.
                 get().setAIState({ status: 'Descarga en pausa · sigue al volver', isReady: false, error: null });
-                scheduleResume(() => get().reloadAI(), () =>
+                scheduleResume(() => get().reloadAI(), () => aiLog('Se dejó de reintentar la descarga') ||
                   get().setAIState({ error: data.message, status: 'No pude descargar la IA' }));
               } else {
+                // Falló al preparar (no la red): se anota para no repetir lo mismo al abrir
+                recordLoadFailure(current.modelId, current.device);
                 get().setAIState({ error: data.message, status: 'No pude cargar', isReady: false });
               }
             }
           };
           workerInstance.onerror = (e) => {
+            aiLog(`El proceso de la IA falló: ${e.message || 'sin mensaje'}`);
             get().setAIState({ error: e.message || 'Worker falló', status: 'No pude cargar', isReady: false });
           };
 

@@ -290,7 +290,7 @@
     z-index: 0;
     background: radial-gradient(120% 55% at 50% -12%, color-mix(in oklch, var(--primary) 14%, transparent) 0%, transparent 62%);
   }
-  .app-shell > :not(.ambient) { position: relative; z-index: 1; }
+  .app-shell > :not(.ambient, .app-frame) { position: relative; z-index: 1; }
 
   .enter { animation: enter 420ms var(--ease-out) both; }
   @keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

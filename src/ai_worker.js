@@ -48,8 +48,11 @@ function track(file, fileLoaded, fileTotal) {
   self.postMessage({ type: 'progress', data: { progress, loadedMB: Math.round(loaded / 1e6), totalMB: Math.round(total / 1e6) } });
 }
 
+// Sólo es "pausa" si falló la descarga. Antes cualquier TypeError contaba como corte de
+// red, y un error al preparar el modelo se mostraba como "Descarga en pausa" en bucle.
 function isNetworkError(err) {
-  return err?.name === 'TypeError' || /fetch|load failed|network|parte incompleta|range no soportado|aborted|HTTP 5\d\d/i.test(err?.message || '');
+  if (lastProgress >= 99) return false; // ya estaba descargado: el error es de la preparación
+  return !!err?.mqaNetwork || /load failed|failed to fetch|network ?error|networkerror|parte incompleta|HTTP 5\d\d/i.test(err?.message || '');
 }
 
 async function load(modelId, device, dtype) {
@@ -86,6 +89,7 @@ self.onmessage = async (e) => {
         } catch (err) {
           lastErr = err;
           console.warn(`🧠 Worker: falló ${modelId} [${device}/${dtype}]:`, err.message);
+          self.postMessage({ type: 'log', data: `Falló ${modelId} [${device}/${dtype}]: ${String(err?.message || err).slice(0, 160)}` });
           // Un corte de red (p. ej. la app pasó a segundo plano) no es culpa del modelo:
           // no se salta a otro; se avisa para reanudar la misma descarga al volver.
           if (isNetworkError(err)) {
