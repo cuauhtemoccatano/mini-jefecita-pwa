@@ -1,8 +1,6 @@
 {
   "notes": [
-    "Arreglado: en iPhone la IA fallaba al terminar de descargarse (\"Blob loading failed\"); ahora se arma por partes",
-    "Mientras se prepara la IA ves qué modelo, si usa GPU y cuánto tiempo lleva",
-    "La IA se reintenta sola si no carga: no tienes que tocar nada",
-    "Cada versión nueva vuelve a probar desde cero lo que falló antes"
+    "Arreglado: en iPhone Safari cerraba la app al preparar la IA sin GPU; ahora usa una versión más ligera (512 MB)",
+    "Si la IA no cabe en la memoria del dispositivo, la app ya no se cierra en bucle: lo dice y el resto funciona igual"
   ]
 }

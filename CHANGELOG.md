@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.4.4 — 2026-12-24
+
+- Safari mostraba "Ocurrió un problema varias veces" en iPhone: al preparar Qwen 2.5 sin GPU (q4, 786 MB) el sistema cerraba la página por memoria. Al reabrir, el primer fallo no tenía espera (`retryDue(null)` era verdadero) y la app volvía a cargar el mismo modelo, que la cerraba otra vez.
+- Sin GPU se usa la versión q8 de Qwen 2.5 (512 MB): menos memoria al preparar. La q4 dejaba la tabla de palabras sin comprimir.
+- Una variante que hizo que el sistema cerrara la app (modelo + compresión) se anota y no se vuelve a cargar sola; se borra lo descargado de ella. Si no queda ninguna, Conversar dice que la IA no cabe en este dispositivo y el resto sigue igual.
+- El primer fallo sin GPU también espera 30 min antes de reintentar.
+- El respaldo de WebGPU → WASM dentro del worker sólo usa modelos probados sin GPU.
+
 ## 4.4.3 — 2026-12-22
 
 - "Blob loading failed" en iPhone (bitácora del 15 Pro Max): el fetch reanudable unía ~100 partes en un solo Blob de 786 MB y Safari no podía leerlo. Ahora devuelve un flujo que lee parte por parte desde Cache Storage.

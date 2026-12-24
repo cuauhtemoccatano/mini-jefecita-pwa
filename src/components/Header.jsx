@@ -14,6 +14,7 @@ const TITLES = {
 function useAIStatusLine() {
   return useStore((s) => {
     const a = s.aiState;
+    if (a.error === 'NO_MEMORY') return 'Sin IA en este dispositivo';
     if (a.error) return 'No pude despertar. Toca para reintentar.';
     if (a.isGenerating) return 'Escribiendo…';
     if (a.isReady) return 'Aquí estoy';
@@ -35,7 +36,7 @@ export default function Header({ onOpenSettings }) {
   const clearChatHistory = useStore((s) => s.clearChatHistory);
   const setView = useStore((s) => s.setView);
   const retryAI = useStore((s) => s.retryAI);
-  const aiError = useStore((s) => !!s.aiState.error);
+  const aiError = useStore((s) => !!s.aiState.error && s.aiState.error !== 'NO_MEMORY');
   const status = useAIStatusLine();
 
   const settingsBtn = (

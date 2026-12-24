@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { pickProfile, probeDevice } from '../device_profile.js';
+import { pickProfile, probeDevice, variantKey } from '../device_profile.js';
 import { mergeFacts } from '../memory.js';
 
 const MAX_CHAT_HISTORY = 60; // mensajes guardados en el dispositivo
@@ -52,6 +52,35 @@ function recordLoadFailure(modelId, device) {
     speeds[modelId] = 0;
     localStorage.setItem(SPEEDS_KEY, JSON.stringify(speeds));
     localStorage.setItem(AI_UNAVAILABLE_KEY, '1');
+    // El primer fallo también espera: sin esto se reintentaba al instante y, si el
+    // fallo era que Safari cerró la app, la app se cerraba una y otra vez al abrirla.
+    if (!localStorage.getItem(AI_RETRY_KEY)) {
+      localStorage.setItem(AI_RETRY_KEY, JSON.stringify({ n: 1, at: Date.now() }));
+    }
+  }
+}
+
+// Variantes (modelo + compresión) que hicieron que el sistema cerrara la app por memoria
+// al prepararlas sin GPU. No se vuelven a cargar solas: repetirlo cierra la app otra vez.
+export const AI_CRASHED_KEY = 'mqa_ai_crashed';
+export function loadCrashed() {
+  try { return JSON.parse(localStorage.getItem(AI_CRASHED_KEY)) || []; } catch { return []; }
+}
+const DTYPE_FILE = { q4: 'model_q4.onnx', q8: 'model_quantized.onnx', q4f16: 'model_q4f16.onnx' };
+function markCrashed(modelId, dtype) {
+  const list = loadCrashed();
+  const key = variantKey(modelId, dtype);
+  if (!list.includes(key)) localStorage.setItem(AI_CRASHED_KEY, JSON.stringify([...list, key]));
+  // Se borra lo descargado de esa variante: no se va a usar y ocupa cientos de MB
+  const file = DTYPE_FILE[dtype];
+  if (file && typeof caches !== 'undefined') {
+    caches.open('transformers-cache')
+      .then(async (cache) => {
+        for (const req of await cache.keys()) {
+          if (req.url.includes(`/${modelId}/`) && req.url.includes(`/${file}`)) await cache.delete(req);
+        }
+      })
+      .catch(() => { /* sin Cache Storage */ });
   }
 }
 
@@ -255,9 +284,11 @@ export const useStore = create(
           // La carga anterior no terminó (Safari cerró la app o se trabó): se anota qué falló
           const crashed = localStorage.getItem(AI_LOADING_KEY);
           if (crashed) {
-            const [crashedId, crashedDevice = 'webgpu'] = crashed.split('|');
-            console.warn(`⚠️ MQA: ${crashedId} [${crashedDevice}] no terminó de cargar la última vez.`);
-            aiLog(`La carga anterior de ${crashedId} [${crashedDevice}] no terminó (la app se cerró o se trabó)`);
+            // Antes de la 4.4.4 no se anotaba la compresión: era q4
+            const [crashedId, crashedDevice = 'webgpu', crashedDtype = 'q4'] = crashed.split('|');
+            console.warn(`⚠️ MQA: ${crashedId} [${crashedDevice}/${crashedDtype}] no terminó de cargar la última vez.`);
+            aiLog(`La carga anterior de ${crashedId} [${crashedDevice}/${crashedDtype}] no terminó (la app se cerró o se trabó)`);
+            if (crashedDevice !== 'webgpu') markCrashed(crashedId, crashedDtype);
             recordLoadFailure(crashedId, crashedDevice);
             localStorage.removeItem(AI_LOADING_KEY);
           }
@@ -291,8 +322,15 @@ export const useStore = create(
 
           // Si la GPU se trabó antes, se usa el modo sin GPU (más lento pero estable)
           const env = await effectiveDevice();
-          const profile = pickProfile({ ...env, level: state.userData.brain, speeds: loadSpeeds() });
+          const profile = pickProfile({ ...env, level: state.userData.brain, speeds: loadSpeeds(), crashed: loadCrashed() });
           const candidates = profile.candidates;
+          // Ninguna variante cabe en la memoria de este dispositivo: no se intenta (cargarla
+          // cerraría la app) y el resto de la app sigue igual.
+          if (!candidates.length) {
+            aiLog('Ningún modelo cabe en la memoria de este dispositivo');
+            get().setAIState({ error: 'NO_MEMORY', status: 'La IA no cabe en este dispositivo', isReady: false });
+            return;
+          }
           const labelOf = (id) => candidates.find((c) => c.modelId === id)?.modelLabel || id;
           let current = candidates[0];
 
@@ -312,7 +350,7 @@ export const useStore = create(
               // agotar la memoria. Sólo desde aquí cuenta como "cierre por memoria"; si
               // Safari mata la app en segundo plano a media descarga, no se baja de modelo.
               if (data.progress >= 99 && data.totalMB > 100) {
-                localStorage.setItem(AI_LOADING_KEY, `${current.modelId}|${current.device}`);
+                localStorage.setItem(AI_LOADING_KEY, `${current.modelId}|${current.device}|${current.dtype}`);
                 // Si preparar se traba (pasa con la GPU de algunos iPhone), se corta y se
                 // reintenta sin GPU en vez de quedarse en 99% para siempre.
                 if (!prepTimer) prepTimer = setTimeout(() => {
@@ -376,7 +414,7 @@ export const useStore = create(
           get().setAIState({ model: current, status: `Preparando ${current.modelLabel}…` });
           workerInstance.postMessage({
             type: 'init',
-            data: { candidates: candidates.map(({ modelId, device, dtype }) => ({ modelId, device, dtype })) }
+            data: { candidates: candidates.map(({ modelId, device, dtype, wasmDtype }) => ({ modelId, device, dtype, wasmDtype })) }
           });
           set({ worker: workerInstance });
         } catch (err) {

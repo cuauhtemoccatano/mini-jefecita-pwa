@@ -25,7 +25,9 @@ const MB = 1e6;
 export const MODELS = {
   QWEN_05B: {
     key: 'QWEN_05B', id: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen 2.5 0.5B',
-    f16Safe: false, sizeMB: { q4f16: 786, q4: 786 }, memMB: 900, rank: 1,
+    // Sin GPU se usa q8 (512 MB): la q4 pesa 786 MB porque deja sin comprimir la tabla
+    // de palabras, y en iPhone hacía que Safari cerrara la app por memoria al prepararla.
+    f16Safe: false, wasmDtype: 'q8', sizeMB: { q4f16: 786, q4: 786, q8: 512 }, memMB: 900, rank: 1,
     blurb: 'La más básica. Funciona aunque tu equipo no tenga GPU compatible.',
   },
   QWEN35_08B: {
@@ -70,8 +72,12 @@ export function detectDeviceType(ua = '', maxTouchPoints = 0) {
 }
 
 export function dtypeFor(model, { webgpu, f16 }) {
+  if (!webgpu && model.wasmDtype) return model.wasmDtype;
   return webgpu && f16 && model.f16Safe ? 'q4f16' : 'q4';
 }
+
+/** Clave de una variante concreta (modelo + compresión) para anotar si cerró la app. */
+export const variantKey = (modelId, dtype) => `${modelId}|${dtype}`;
 
 /**
  * Memoria que se le puede dar al modelo sin que el sistema cierre la app (MB).
@@ -91,7 +97,7 @@ export function memoryBudgetMB({ deviceType, deviceMemoryGB, maxBufferMB }) {
  * @returns {Array<{model, dtype, sizeMB, fits, reason, cached}>}
  */
 export function rateModels(env) {
-  const { webgpu = false, f16 = false, freeStorageMB = Infinity, cachedIds = [] } = env;
+  const { webgpu = false, f16 = false, freeStorageMB = Infinity, cachedIds = [], crashed = [] } = env;
   const budget = memoryBudgetMB(env);
   return MODEL_LIST.map((model) => {
     const dtype = dtypeFor(model, { webgpu, f16 });
@@ -99,6 +105,7 @@ export function rateModels(env) {
     const cached = cachedIds.includes(model.id);
     let fits = true, reason = '';
     if (!webgpu && model !== MODELS.QWEN_05B) { fits = false; reason = 'Necesita una GPU compatible'; }
+    else if (crashed.includes(variantKey(model.id, dtype))) { fits = false; reason = 'No cupo en la memoria de este dispositivo'; }
     else if (model.memMB > budget) { fits = false; reason = 'Necesita más memoria'; }
     else if (!cached && sizeMB + 150 > freeStorageMB) { fits = false; reason = 'No hay espacio suficiente'; }
     return { model, dtype, sizeMB, fits, reason, cached };
@@ -149,7 +156,8 @@ export function pickProfile(env) {
   // Respaldo: el más ligero que cabe y, al final, Qwen 2.5 (funciona en WASM)
   const lightest = [...usable].sort((a, b) => a.model.memMB - b.model.memMB)[0];
   if (lightest) order.push(lightest);
-  order.push(rated.find((r) => r.model === MODELS.QWEN_05B));
+  const basic = rated.find((r) => r.model === MODELS.QWEN_05B);
+  if (!basic.reason.startsWith('No cupo')) order.push(basic);
 
   const seen = new Set();
   const candidates = order
@@ -161,6 +169,7 @@ export function pickProfile(env) {
       modelLabel: r.model.label,
       device: webgpu ? 'webgpu' : 'wasm',
       dtype: dtypeFor(r.model, { webgpu, f16 }),
+      wasmDtype: r.model.wasmDtype,
       deviceType,
     }));
   return { ...candidates[0], candidates, rated };

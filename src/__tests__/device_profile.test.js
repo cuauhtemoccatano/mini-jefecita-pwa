@@ -33,7 +33,7 @@ describe('elección automática', () => {
 
   it('sin WebGPU → Qwen 2.5 0.5B en WASM', () => {
     const p = pickProfile({ deviceType: 'mac', webgpu: false });
-    expect(p).toMatchObject({ modelKey: 'QWEN_05B', device: 'wasm', dtype: 'q4' });
+    expect(p).toMatchObject({ modelKey: 'QWEN_05B', device: 'wasm', dtype: 'q8' });
   });
 
   it('Qwen 2.5 nunca usa q4f16', () => {
@@ -72,5 +72,20 @@ describe('elección manual', () => {
     expect(resolveChoice('ULTRA')).toBe('LLAMA_1B');
     expect(resolveChoice('ESENCIAL')).toBe('QWEN35_08B');
     expect(resolveChoice('???')).toBe('AUTO');
+  });
+});
+
+describe('memoria sin GPU', () => {
+  it('sin GPU usa la versión q8 (512 MB) de Qwen 2.5', () => {
+    const p = pickProfile({ deviceType: 'iphone', webgpu: false });
+    expect(p.modelKey).toBe('QWEN_05B');
+    expect(p.dtype).toBe('q8');
+  });
+  it('no vuelve a cargar una variante que cerró la app', () => {
+    const crashed = [`${MODELS.QWEN_05B.id}|q8`];
+    const p = pickProfile({ deviceType: 'iphone', webgpu: false, crashed });
+    expect(p.candidates).toHaveLength(0);
+    const q4 = pickProfile({ deviceType: 'iphone', webgpu: false, crashed: [`${MODELS.QWEN_05B.id}|q4`] });
+    expect(q4.dtype).toBe('q8');
   });
 });

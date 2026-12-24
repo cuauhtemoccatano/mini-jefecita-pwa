@@ -74,7 +74,8 @@ self.onmessage = async (e) => {
       const attempts = [];
       for (const c of data.candidates || [data]) {
         attempts.push(c);
-        if (c.device === 'webgpu') attempts.push({ ...c, device: 'wasm', dtype: 'q4' });
+        // Sólo los modelos probados sin GPU (los demás pueden agotar la memoria en CPU)
+        if (c.device === 'webgpu' && c.wasmDtype) attempts.push({ ...c, device: 'wasm', dtype: c.wasmDtype });
       }
 
       let lastErr;

@@ -7,7 +7,7 @@ import { syncProfile, getDeviceId, isSupabaseConfigured } from '../js/rag_engine
 import { shortcutConfig } from '../js/phone_sync.js';
 import { buildBackup, applyBackup, saveBackupFile, encryptBackup, decryptBackup, isEncryptedBackup } from '../js/backup.js';
 import { MODELS, pickProfile, resolveChoice } from '../js/device_profile.js';
-import { loadSpeeds, effectiveDevice, AI_LOG_KEY } from '../js/store/useStore';
+import { loadSpeeds, loadCrashed, effectiveDevice, AI_LOG_KEY } from '../js/store/useStore';
 
 // Campos que este panel puede editar. Nunca se reescribe chatHistory, etc.
 const EDITABLE = ['name', 'jadeName', 'auraColor', 'auraPreset', 'brain'];
@@ -163,6 +163,7 @@ function AILogDetails() {
     `Versión ${__APP_VERSION__} · ${navigator.userAgent.match(/(iPhone|iPad|Macintosh)[^;)]*/)?.[0] || 'otro'}`,
     `Estado: ${aiState.status}${aiState.error ? ` · ${aiState.error}` : ''}`,
     `GPU: ${'gpu' in navigator ? 'sí' : 'no'} · Falló GPU antes: ${localStorage.getItem('mqa_webgpu_failed') ? 'sí' : 'no'}`,
+    `No cupieron en memoria: ${loadCrashed().map((k) => k.split('/').pop()).join(', ') || 'ninguno'}`,
   ];
   const text = [...header, '', 'Lo más reciente primero:', ...(lines.length ? [...lines].reverse() : ['(sin eventos)'])].join('\n');
   return (
@@ -236,7 +237,7 @@ export default function SettingsModal({ isOpen, onClose }) {
     setForm(current);
     effectiveDevice().then((env) => {
       const speeds = loadSpeeds();
-      const auto = pickProfile({ ...env, speeds });
+      const auto = pickProfile({ ...env, speeds, crashed: loadCrashed() });
       setDevice({ rated: auto.rated, recommended: auto.modelKey, speeds, gpuFailed: env.gpuFailed && env.gpuAvailable });
     });
     setVaultKey('');

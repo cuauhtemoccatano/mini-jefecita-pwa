@@ -160,11 +160,15 @@ export default function ChatView() {
             <div className="mx-auto mt-4 max-w-[320px] text-center" role="alert">
               <p className="text-[15px]">No pude despertar a {jadeName}.</p>
               <p className="mt-1 text-[13px] text-fg-2">
-                {error === 'UNAVAILABLE'
+                {error === 'NO_MEMORY'
+                  ? 'Este dispositivo no tiene memoria suficiente para mí: al prepararme, el sistema cerraba la app. El resto de la app funciona igual.'
+                  : error === 'UNAVAILABLE'
                   ? 'Esta vez no cargó. Lo vuelvo a intentar sola en un rato; el resto de la app funciona igual.'
                   : 'Puede que el dispositivo se haya quedado sin memoria. Cierra otras apps y vuelve a intentar.'}
               </p>
-              <button className="btn-quiet mt-3" onClick={() => retryAI()}>Intentar otra vez</button>
+              {error !== 'NO_MEMORY' && (
+                <button className="btn-quiet mt-3" onClick={() => retryAI()}>Intentar otra vez</button>
+              )}
             </div>
           )}
 
